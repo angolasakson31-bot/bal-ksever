@@ -1236,6 +1236,8 @@ function openSpotMenu(s) {
 }
 
 async function onSpotMenu(e) {
+  // Uzun basınca menü parmağın altında açılır; parmak kalkınca gelen tıklama menüdeki düğmeye basmasın
+  if (Date.now() - lastMenuAt < 700) return;
   if (e.target === $('#spot-menu')) { $('#spot-menu').close(); return; } // arka plana dokununca kapat
   const b = e.target.closest('[data-menu]');
   if (!b || !menuSpot) return;
@@ -1541,9 +1543,9 @@ async function onDetailClick(e) {
   const ch = e.target.closest('.chart');
   if (ch) { const { d, i } = chartIndex(ch, e.clientX); detail.sel = d.rows[i]; renderDetail(); return; }
   if (e.target.id === 'wx-save-spot') {
-    const { lat, lng, water } = detail.a.place;
+    const { lat, lng, water, name } = detail.a.place;
     $('#wx-dialog').close();
-    openSpotDialog(null, { lat, lng }, water);
+    openSpotDialog(null, { lat, lng }, water, name && !['Seçilen nokta', 'Bulunduğun yer'].includes(name) ? name : '');
   }
 }
 
@@ -1561,6 +1563,7 @@ async function onDetailWaterChange(e) {
   const field = e.target.id === 'wx-water' ? 'water' : 'lakeSize';
   const place = { ...detail.a.place, [field]: e.target.value };
   if (field === 'water' && e.target.value !== 'auto') rememberWater(place.lat, place.lng, e.target.value); // elle düzeltme hatırlanır
+  else if (field === 'water') forgetWater(place.lat, place.lng); // otomatiğe dönüş: elle seçilen tip unutulur, yeniden algılanır
   const spot = spotById(place.key) || spotById(place.id);
   if (spot) { const cur = await db.get('spots', spot.id).catch(() => null); await db.put('spots', { ...(cur || spot), [field]: e.target.value }); await loadData(); refreshAll(); }
   const t = detail.sel.date.getTime();
@@ -1671,8 +1674,8 @@ function renderMore() {
   try { checked = JSON.parse(localStorage.getItem('checklist') || '[]'); } catch { /* yok */ }
   const TABS = [['settings', '⚙️ Ayarlar'], ['fish', '🐟 Balıklar'], ['knots', '🪢 Düğümler'], ['rigs', '🎣 Takımlar'], ['list', '🎒 Liste']];
   const body = {
-    fish: () => `    <div class="card"><h3>🐟 Marmara balık rehberi</h3>
-      ${SPECIES.filter(s => s.name !== 'Diğer').map(s => `<details class="species-card card">
+    fish: () => `    <div class="card"><h3>🐟 Balık rehberi</h3>
+      ${SPECIES.filter(s => s.name !== 'Diğer').map((s, i, L) => `${i === 0 ? '<h4>🌊 Deniz (Marmara)</h4>' : s.fresh && !L[i - 1].fresh ? '<h4>🏞️ Göl, baraj ve dere</h4><p class="muted">Tatlı suda asgari boy ve av yasağı ile bölgesine göre değişir; il tarım ve orman müdürlüğünün tebliğine bakın.</p>' : ''}<details class="species-card card">
         <summary>${s.emoji} ${esc(s.name)} ${s.minSize ? `<span class="min-size">min ${s.minSize} cm</span>` : ''}</summary>
         <dl><dt>Sezon</dt><dd>${esc(s.season)}</dd><dt>Nerede</dt><dd>${esc(s.where)}</dd>
         <dt>Yem</dt><dd>${esc(s.bait)}</dd><dt>Yöntem</dt><dd>${esc(s.method)}</dd>
@@ -1703,7 +1706,7 @@ function renderMore() {
     <div class="card"><h3>🗑️ Silinenler</h3><p class="muted">Silinen meralar ve avlar 30 gün burada durur, geri alınabilir.</p><div id="trash-box">yükleniyor…</div></div>
 
     <div class="card"><h3>ℹ️ Hakkında</h3>
-      <p class="muted">Rastgele v1 · Kıyı balıkçıları için av günlüğü. Kıyı, göl ve dere balıkçıları için. Harita: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> katkıcıları. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a> (CC BY 4.0).</p>
+      <p class="muted">Rastgele v1 · Deniz, göl ve dere kıyısından balık tutanlar için av günlüğü ve tahmin. Harita: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> katkıcıları. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a> (CC BY 4.0).</p>
     </div>`,
   };
   setTimeout(fillMembers, 0);
@@ -1923,7 +1926,7 @@ async function backupPayload() {
     photos: await Promise.all(catchPhotos(c).map(async p => ({ id: p.id, url: p.url || null, data: p.blob ? await blobToDataUrl(p.blob) : null }))) })));
   const keep = {};
   // Grup linkleri ve adların da yedekte olsun (telefon değişirse gruplar kaybolmasın)
-  for (const k of ['checklist', 'trip', 'rankMode', 'mapBase', 'groups', 'groupNames', 'myName']) { const v = ls(k); if (v != null) keep[k] = v; }
+  for (const k of ['checklist', 'trip', 'rankMode', 'rankWater', 'mapBase', 'groups', 'groupNames', 'myName']) { const v = ls(k); if (v != null) keep[k] = v; }
   return { app: 'rastgele', version: 1, exportedAt: new Date().toISOString(), catches, spots: state.spots, settings: keep };
 }
 async function importPayload(data) {
@@ -2208,6 +2211,10 @@ function bindEvents() {
     $('#rank-custom-row').hidden = rankWhen !== 'custom';
     $('#trip-row').hidden = rankWhen !== 'trip';
     if (rankWhen === 'trip') renderTripRow();
+    if (rankWhen === 'custom') { // tahmin en fazla 7 gün ileri
+      const lim = new Date(Date.now() + 7 * 864e5); lim.setHours(23, 0, 0, 0);
+      $('#rank-custom').min = toLocalInput(new Date(Date.now() - 864e5)); $('#rank-custom').max = toLocalInput(lim);
+    }
     if (rankWhen === 'custom' && !$('#rank-custom').value) {
       const d = new Date(Date.now() + 864e5); d.setHours(18, 0, 0, 0);
       $('#rank-custom').value = toLocalInput(d);

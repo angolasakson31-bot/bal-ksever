@@ -951,3 +951,6 @@ dialog.full { padding-left: max(16px, env(safe-area-inset-left)); padding-right:
 #install-close { position: relative; }
 .prm { width: 32px; height: 32px; }
 #rank-refresh { min-width: 36px; min-height: 36px; }
+.photo-view, .photo-view * { touch-action: none; } /* yana kaydırma tarayıcıya değil fotoğraf gezmeye gitsin */
+.filter-row:has(#wx-water) { flex-wrap: wrap; }
+#wx-water, #wx-lake { flex: 1 1 100%; width: 100%; min-width: 0; }
