@@ -16,9 +16,28 @@ const DEFAULT_PLACE = { name: 'İstanbul – Boğaz', lat: 41.04, lng: 29.03 };
 
 const state = { catches: [], spots: [], tab: 'catches', photoUrls: new Map() };
 
+// Eski iPhone'larda (iOS 15.3 ve öncesi) <dialog> penceresi yok: basit bir yedek ile aç/kapa çalışsın
+// (yoksa pencere açılırken hata olur ve uygulama yarım kalır).
+function dialogFallback() {
+  if (typeof HTMLDialogElement !== 'undefined' && HTMLDialogElement.prototype.showModal) return;
+  document.documentElement.classList.add('no-dialog');
+  for (const d of document.querySelectorAll('dialog')) {
+    if (d.showModal) continue;
+    Object.defineProperty(d, 'open', { get() { return this.hasAttribute('open'); }, set(v) { v ? this.setAttribute('open', '') : this.removeAttribute('open'); }, configurable: true });
+    d.returnValue = '';
+    d.show = d.showModal = function () { this.setAttribute('open', ''); };
+    d.close = function (v) { if (!this.hasAttribute('open')) return; if (v !== undefined) this.returnValue = v; this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
+    // <form method="dialog"> gönderilince pencere kapansın (sayfa yenilenmesin)
+    d.addEventListener('submit', e => { if ((e.target.getAttribute('method') || '').toLowerCase() === 'dialog') { e.preventDefault(); if (!e.defaultPrevented || true) d.close(); } });
+  }
+}
+
 // ————————————————— Genel yardımcılar —————————————————
 function toast(msg, ms = 2500) {
   const t = $('#toast');
+  // Açık pencere (modal) en üst katmanda durur: mesaj onun arkasında kalmasın diye pencerenin içine taşınır
+  const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+  if (t.parentNode !== host) host.appendChild(t);
   t.textContent = msg; t.hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => { t.hidden = true; }, ms);
@@ -100,8 +119,13 @@ function getPosition({ wantAcc = 30, maxWait = 6000, onBetter } = {}) {
       // Bulunduktan sonra 20 sn daha GPS'i dinle (daha hassası gelirse güncellenir)
       setTimeout(() => { if (id != null) navigator.geolocation.clearWatch(id); }, best && onBetter ? 20000 : 0);
     };
-    const timer = setTimeout(finish, maxWait);
-    const onErr = err => { if (err.code === 1) { deniedErr = new Error('Konum izni yok. Tarayıcı ayarlarından bu siteye konum izni verin.'); finish(); } };
+    // İlk konum gelmediyse (iPhone'da izin sorusu ya da GPS ilk bulma uzun sürer) 30 sn'ye kadar beklemeye devam et
+    const start = Date.now();
+    let timer = setTimeout(function tick() {
+      if (!best && !deniedErr && Date.now() - start < 30000) { timer = setTimeout(tick, 1000); return; }
+      finish();
+    }, maxWait);
+    const onErr = err => { if (err.code === 1) { deniedErr = new Error(isIOS() ? 'Konum izni yok. iPhone: Ayarlar → Gizlilik ve Güvenlik → Konum Servisleri → Safari Web Siteleri → "Uygulamayı Kullanırken" ve "Hassas Konum" açık.' : 'Konum izni yok. Tarayıcı ayarlarından bu siteye konum izni verin.'); finish(); } };
     // 1) Hızlı: hazırdaki (son 2 dk) konum
     navigator.geolocation.getCurrentPosition(p => { take(toPos(p)); if (best && best.acc <= 150 && !done) setTimeout(() => { if (!done) finish(); }, 1500); }, onErr,
       { enableHighAccuracy: false, maximumAge: 120000, timeout: 4000 });
@@ -179,6 +203,7 @@ function setupResize() {
   // Sağdaki yuvarlak düğmeler kartların hemen üstünde dursun
   try { new ResizeObserver(([e]) => $('#tab-map').style.setProperty('--card-h', Math.round(e.target.offsetHeight) + 'px')).observe($('.carousel-wrap')); } catch { /* yok */ }
   try { new ResizeObserver(updateTopH).observe($('#install-hint')); } catch { /* yok */ }
+  try { new ResizeObserver(updateTopH).observe($('#group-bar')); } catch { /* yok */ }
 }
 function showTab(name) {
   state.tab = name;
@@ -317,7 +342,7 @@ function renderEditPhotos() {
 }
 
 function updateLocationText() {
-  $('#catch-location-text').textContent = editing.lat != null ? `${editing.lat.toFixed(5)}, ${editing.lng.toFixed(5)}` : '';
+  $('#catch-location-text').textContent = editing.lat != null ? `${editing.lat.toFixed(5)}, ${editing.lng.toFixed(5)}${editing.acc > 0 ? ` (±${editing.acc >= 1000 ? (editing.acc / 1000).toFixed(1) + ' km' : editing.acc + ' m'})` : ''}` : '';
 }
 
 function checkSize() {
@@ -400,7 +425,7 @@ function initMap() {
     L.control.zoom({ position: 'topright' }).addTo(map);
     const bases = baseLayers();
     let baseName = ls('mapBase');
-    if (!bases[baseName]) baseName = Object.keys(bases)[0];
+    if (!Object.prototype.hasOwnProperty.call(bases, baseName)) baseName = Object.keys(bases)[0];
     bases[baseName].addTo(map);
     spotLayer = L.layerGroup().addTo(map);
     catchLayer = L.layerGroup().addTo(map);
@@ -532,7 +557,8 @@ async function locateMe({ onBetter } = {}) {
     p = await getPosition({ onBetter: q => { showMe(q, false); onBetter?.(q); } });
   } catch (e) { toast(e.message, 5000); return null; }
   showMe(p);
-  if (p.acc > 300) toast(`📍 Yaklaşık konum (±${p.acc} m). GPS hassaslaştırıyor, birkaç saniye içinde düzelir.`, 4000);
+  if (p.acc > 1000 && isIOS()) toast(`📍 Konum çok kaba (±${p.acc} m). iPhone'da "Hassas Konum" kapalı olabilir: Ayarlar → Gizlilik ve Güvenlik → Konum Servisleri → Safari Web Siteleri → Hassas Konum.`, 7000);
+  else if (p.acc > 300) toast(`📍 Yaklaşık konum (±${p.acc} m). GPS hassaslaştırıyor, birkaç saniye içinde düzelir.`, 4000);
   return p;
 }
 
@@ -754,7 +780,8 @@ async function shoreFor(place) {
   if (sp && res) {
     sp.shore = res;
     // Ekrandaki eski kopyayı değil, kaydın güncel halini güncelle (başkasının düzenlemesini ezmesin)
-    db.get('spots', sp.id).then(cur => cur && !cur.shore && db.put('spots', { ...cur, shore: res })).catch(() => {});
+    // Grupta yalnız bu telefonda saklanır: her telefon aynı merayı sunucuya yeniden yazmasın (yazma sınırı, düzenleme ezilmesi)
+    db.get('spots', sp.id).then(cur => cur && !cur.shore && db.put('spots', { ...cur, shore: res }, grp.group.code ? { silent: true } : undefined)).catch(() => {});
   }
   return res;
 }
@@ -954,7 +981,7 @@ async function renderRankNow(force = false) {
   const bad = shown.filter(x => !x.r);
   rankInfo.clear();
   ok.forEach((x, i) => { if (x.a.place.key !== 'me') rankInfo.set(x.a.place.key, { rank: i + 1, score: x.v ?? 0, danger: x.r.danger }); });
-  renderMapMarkers();
+  try { renderMapMarkers(); } catch (e) { console.error('işaretler', e); } // harita hatası kartları engellemesin
   const offline = results.some(x => x.a?.cond.offline);
   state.rankStale = offline || results.some(x => x.err);
   if (offline && !state.staleTold) { state.staleTold = true; toast('⚠️ Bazı meraların güncel verisi alınamadı, son kaydedilen veri gösteriliyor. ↻ ile tekrar deneyebilirsin.', 5000); }
@@ -967,7 +994,10 @@ async function renderRankNow(force = false) {
     return;
   }
   box.innerHTML =
-    ok.map((x, i) => (x.trip ? tripCard(x, i, total) : spotCard(x, i, total))).join('') +
+    ok.map((x, i) => { // tek bozuk kart bütün listeyi kaybettirmesin
+      try { return x.trip ? tripCard(x, i, total) : spotCard(x, i, total); }
+      catch (e) { console.error('kart', e); return `<div class="rank-item bad"><b>${esc(x.a?.place?.name || 'Mera')}</b><p class="warn">Bu mera gösterilemedi.</p></div>`; }
+    }).join('') +
     bad.map(x => `<div class="rank-item bad"><b>${esc((x.a?.place || x.place).name)}</b><p class="warn">${esc(x.err?.message || 'Bu zaman için tahmin yok (en fazla 7 gün ileri).')}</p></div>`).join('');
   $('#when-label').textContent = WHEN_SHORT[rankWhen] + (rankWater !== 'all' ? ` · ${WATER_FILTER[rankWater]}` : '') + (combo ? ' · 💨' : '');
   $('.map-bar').classList.toggle('offline', offline);
@@ -1366,7 +1396,7 @@ function renderDetail() {
         <div class="sc ${scoreClass(modeVal(r))}">${combo ? '🎣💨' : '🎣'} ${fmt(modeVal(r), 1)}</div>
         ${r.danger ? '<div>⚠️</div>' : ''}
       </button>`).join('')}</div>
-      <p class="chart-note">Simge: o saatin <b>en olası</b> havası (🌫️ = sis). Mavi sütun ve 💧%: o saat civarında (±1 saat) <b>ölçülebilir yağmur ihtimali</b>${cond.rainMembers ? ` (${cond.rainMembers} farklı tahmin senaryosundan kaçında yağdığı: ICON + ECMWF)` : ''}. %30 = 10 benzer günün 3'ünde yağar, 7'sinde yağmaz. %20 altı: düşük, %20–50: yağabilir, %50 üstü: büyük ihtimalle yağar. mm: ana tahmindeki miktar. Simge yağmur göstermese de ihtimal yüksekse köşesine 💧 eklenir. Ok: rüzgarın estiği yön, rakam km/s. 🎣: balık skoru. Bir saate dokunarak seçin.</p>
+      <p class="chart-note">Simge: o saatin <b>en olası</b> havası (🌫️ = sis). Mavi sütun ve 💧%: o saat civarında (±1 saat) <b>ölçülebilir yağmur ihtimali</b>${cond.rainMembers ? ` (${cond.rainMembers} farklı tahmin senaryosundan kaçında yağdığı: ${cond.rainEcmwf ? 'ICON + ECMWF' : 'ICON'}; 7 günden sonrası hava servisinin kendi tahmini)` : ''}. %30 = 10 benzer günün 3'ünde yağar, 7'sinde yağmaz. %20 altı: düşük, %20–50: yağabilir, %50 üstü: büyük ihtimalle yağar. mm: ana tahmindeki miktar. Simge yağmur göstermese de ihtimal yüksekse köşesine 💧 eklenir. Ok: rüzgarın estiği yön, rakam km/s. 🎣: balık skoru. Bir saate dokunarak seçin.</p>
     </div>
 
     <div class="card"><h3>Günün en iyi saatleri <small class="muted">(en yüksek puandan)</small></h3><ul class="best-list">
@@ -1691,12 +1721,18 @@ async function fillSettingsExtras() {
       <button class="btn small" data-restore="${esc(t.k)}">Geri al</button></div>`).join('') : '<p class="muted">Boş.</p>';
   }
   const info = $('#storage-info');
-  if (info && navigator.storage?.estimate) {
+  if (info) {
+    let txt = '';
     try {
-      const [e, p] = await Promise.all([navigator.storage.estimate(), navigator.storage.persisted?.() ?? false]);
-      info.innerHTML = `Telefonda kullanılan: ${(e.usage / 1048576).toFixed(0)} MB · Kalıcı depolama: ${p ? 'açık ✓' : 'kapalı (tarayıcı yer açmak için silebilir, düzenli yedek alın)'}
-        <br><button class="link-btn" id="clear-tiles">Harita önbelleğini temizle</button>`;
+      if (navigator.storage?.estimate) {
+        const [e, p] = await Promise.all([navigator.storage.estimate(), navigator.storage.persisted?.() ?? false]);
+        txt = `Telefonda kullanılan: ${(e.usage / 1048576).toFixed(0)} MB · Kalıcı depolama: ${p ? 'açık ✓' : 'kapalı (tarayıcı yer açmak için silebilir, düzenli yedek alın)'}<br>`;
+      }
     } catch { /* yok */ }
+    if (isIOS() && !isStandalone()) txt += '⚠️ iPhone Safari\'de site 7 gün açılmazsa kayıtlar silinebilir: ana ekrana ekleyin ve ara ara yedek alın.<br>';
+    const last = +(ls('lastBackupAt') || 0);
+    if ((state.catches.length || state.spots.length) && Date.now() - last > 14 * 864e5) txt += `💾 ${last ? `Son yedek ${Math.round((Date.now() - last) / 864e5)} gün önce` : 'Henüz yedek almadınız'}; bir yedek indirmeniz iyi olur.<br>`;
+    info.innerHTML = txt + '<button class="link-btn" id="clear-tiles">Harita önbelleğini temizle</button>';
   }
 }
 async function onSettingsClick(e) {
@@ -1715,13 +1751,15 @@ async function onSettingsClick(e) {
 state.newIds = new Set();
 async function setupGroup() {
   const code = grp.codeFromUrl();
+  if (!code && grp.badGroupLink()) toast('⚠️ Davet linki bozuk görünüyor. Linki gönderen kişiden yeniden kopyalayıp göndermesini isteyin.', 8000);
   if (!code) return;
   if (!grp.groupReady()) { toast('Grup özelliği henüz kurulmadı. Kişisel kayıtlar gösteriliyor.', 5000); return; }
   if (!grp.myName(code)) {
     const gname = grp.joinedGroups().find(x => x.code === code)?.name || (await grp.groupInfo(code))?.name;
     const n = await askName(`👥 ${gname ? `"${gname}" grubuna` : 'Gruba'} hoş geldin! Bu grupta adın ne?`, grp.lastName(),
       { required: true, note: 'Bu grupta eklediğin meralarda ve avlarda bu ad görünür. Her grupta farklı ad kullanabilirsin.' });
-    grp.setMyName(n, code);
+    if (n) grp.setMyName(n, code);
+    else { grp.setMyName(grp.lastName() || 'Arkadaş', code); toast('Adın "' + grp.myName(code) + '" olarak kaydedildi. Ayarlar → Arkadaş grubu bölümünden değiştirebilirsin.', 7000); }
   }
   document.body.classList.add('group-mode');
   $('#group-bar').hidden = false;
@@ -1733,6 +1771,13 @@ async function setupGroup() {
 
 let reloadT = null;
 function onGroupEvent(ev) {
+  if (ev.notFound) {
+    // Bu kodla bir grup yok (link yanlış kopyalanmış): boş grupta kalınmasın, kişisel kayıtlara dönülür
+    const code = grp.group.code;
+    toast('👥 Grup bulunamadı. Link yanlış ya da eksik kopyalanmış olabilir; kişisel kayıtlarına dönülüyor.', 7000);
+    setTimeout(async () => { await grp.leaveGroup(code).catch(() => {}); grp.exitGroupTab(); location.href = location.pathname; }, 2500);
+    return;
+  }
   renderGroupBar();
   if (ev.error) toast('👥 ' + ev.error, 6000);
   if (ev.failedNew) toast('⚠️ Bir kayıt gruba gönderilemedi (çok büyük ya da hatalı). Ayarlar → Arkadaş grubu bölümünden bakabilirsin.', 7000);
@@ -1776,6 +1821,8 @@ function groupCard() {
     ${g.failed ? `<div class="warn-box">⚠️ <b>${g.failed} kayıt gruba gönderilemedi.</b> Genellikle not çok uzun olduğunda olur. Kaydı düzenleyip kısaltın, sonra <button class="btn small" data-gact="retry">Tekrar dene</button></div>` : ''}
     ${list.length ? list.map(row).join('') : ''}
     <form id="group-create" class="row" style="margin-top:8px"><input id="group-new-name" placeholder="Yeni grup adı (ör. Bağırganlı Ekibi)" maxlength="40"><button class="btn primary small" type="submit">Oluştur</button></form>
+    <form id="group-join" class="row" style="margin-top:8px"><input id="group-join-link" placeholder="Davet linkini yapıştır" autocomplete="off"><button class="btn small" type="submit">Katıl</button></form>
+    <p class="muted" style="font-size:.8rem">iPhone'da ana ekrana eklediğin uygulama WhatsApp linkleriyle açılmaz: davet linkini kopyalayıp buraya yapıştır.</p>
   </div>`;
 }
 
@@ -1852,7 +1899,9 @@ function askName(title, value = '', { required = false, note = '' } = {}) {
     $('#name-note').textContent = note || 'Eklediğin meralarda ve avlarda gruptakiler bu adı görür.';
     inp.value = value; err.hidden = true;
     $('#name-cancel').hidden = required; // zorunluysa vazgeçilemez
-    const done = v => { dlg.close(); resolve(v); };
+    const done = v => { resolve(v); dlg.close(); };
+    // Pencere geri tuşu vb. ile önlenemez biçimde kapanırsa da devam et (yoksa uygulama hiç açılmıyordu)
+    dlg.onclose = () => { const v = inp.value.trim(); resolve(v.length >= 2 ? v : null); };
     $('#name-form').onsubmit = e => {
       e.preventDefault();
       const v = inp.value.trim();
@@ -1963,7 +2012,9 @@ function detectBrowser() {
     if (/CriOS/i.test(ua)) return { name: 'iPhone · Chrome', menu: 'share-t', steps: ['Adres çubuğunun sağındaki <b>Paylaş ⬆️</b> düğmesine dokunun.', 'Listeyi kaydırıp <b>“Ana Ekrana Ekle”</b>yi seçin.', 'Sağ üstte <b>Ekle</b>’ye dokunun.', 'Bu seçenek yoksa (iOS 16.4 öncesi) sayfayı <b>Safari</b> ile açın.'] };
     if (/FxiOS/i.test(ua)) return { name: 'iPhone · Firefox', menu: 'br', steps: ['Sağ alttaki <b>☰ menü</b>’ye dokunun.', '<b>Paylaş</b>ı seçin.', '<b>“Ana Ekrana Ekle”</b>’ye dokunun, sonra <b>Ekle</b>.', 'Seçenek yoksa sayfayı <b>Safari</b> ile açın.'] };
     if (/EdgiOS/i.test(ua)) return { name: 'iPhone · Edge', menu: 'bc', steps: ['Alttaki <b>⋯ menü</b>’ye dokunun.', '<b>Paylaş</b>ı seçin.', '<b>“Ana Ekrana Ekle”</b>’ye dokunun, sonra <b>Ekle</b>.', 'Seçenek yoksa sayfayı <b>Safari</b> ile açın.'] };
-    return { name: 'iPhone · Safari', menu: 'share-b', steps: ['Alttaki <b>Paylaş</b> düğmesine dokunun (⬆️ kare içinde ok).', 'Listeyi aşağı kaydırıp <b>“Ana Ekrana Ekle”</b>yi seçin.', 'Sağ üstte <b>Ekle</b>’ye dokunun.'] };
+    // Uygulama içi tarayıcılar (Instagram, Facebook, Google uygulaması…): ana ekrana ekleme yok, önce Safari'de açılmalı
+    if (!/Safari\//.test(ua) || /FBAN|FBAV|Instagram|GSA\/|Line\//.test(ua)) return { name: 'iPhone · uygulama içi tarayıcı', menu: 'bc', steps: ['Bu sayfa bir uygulamanın içinde açılmış.', 'Sağ alttaki <b>⋯</b> ya da pusula 🧭 simgesine dokunup <b>“Safari’de aç”</b>ı seçin.', 'Safari’de: <b>Paylaş ⬆️</b> (yeni iOS’ta adres çubuğundaki <b>⋯</b> → <b>Paylaş</b>) → <b>“Ana Ekrana Ekle”</b>.'] };
+    return { name: 'iPhone · Safari', menu: 'share-b', steps: ['WhatsApp/Telegram içinden açtıysanız önce sağ alttaki 🧭 simgesiyle <b>Safari’de açın</b>.', 'Alttaki <b>Paylaş ⬆️</b> düğmesine dokunun. Yeni iOS’ta (26) adres çubuğundaki <b>⋯</b> → <b>Paylaş</b>.', 'Listede <b>“Ana Ekrana Ekle”</b>yi seçin (gerekirse <b>Daha Fazla</b>). <b>“Web Uygulaması Olarak Aç”</b> açık kalsın.', 'Sağ üstte <b>Ekle</b>’ye dokunun.'] };
   }
   const base = { android };
   if (/SamsungBrowser/i.test(ua)) return { ...base, name: 'Samsung Internet', menu: 'br', steps: ['Sağ alttaki <b>☰ menü</b>’ye dokunun.', '<b>“Sayfayı ekle”</b> → <b>“Ana ekran”</b>ı seçin.', '<b>Ekle</b>’ye dokunun.'] };
@@ -2016,7 +2067,7 @@ async function installApp() {
 function installCard() {
   if (isStandalone()) return `<div class="card"><h3>📲 Ana ekran</h3><p class="muted">Rastgele ana ekranınızda, uygulama olarak açık ✅</p></div>`;
   return `<div class="card install-card"><h3>📲 Ana ekrana ekle</h3>
-    <p class="muted">Rastgele'yi telefonunuza uygulama gibi ekleyin: simgesine dokunup tek dokunuşla açılır, tam ekran çalışır, internet yokken de açılır ve kayıtlarınız silinmez.</p>
+    <p class="muted">Rastgele'yi telefonunuza uygulama gibi ekleyin: simgesine dokunup tek dokunuşla açılır, tam ekran çalışır, internet yokken de açılır${isIOS() ? '' : ' ve kayıtlarınız silinmez'}.</p>${isIOS() ? `<p class="muted">📱 iPhone'da ana ekrandaki uygulama Safari'den ayrı çalışır: Safari'deki kayıtlar oraya kendiliğinden geçmez. Önce <b>💾 Yedek indir</b>, uygulamayı açınca <b>Yedek yükle</b>. Gruplar için: Ayarlar → Arkadaş grubu → davet linkini yapıştır.</p>` : ''}
     <button class="btn primary" id="install-btn2">📲 Ana ekrana ekle</button></div>`;
 }
 function updateInstallUI() {
@@ -2105,8 +2156,9 @@ function bindEvents() {
     try { Object.assign(editing, await getPosition()); } catch (err) { toast(err.message); }
     updateLocationText();
     // Mera seçilmediyse 1,5 km içindeki en yakın mera önerilir
-    if (editing.lat != null && !$('#catch-spot').value) {
-      const near = state.spots.map(sp => ({ sp, d: distM(editing, sp) })).sort((a, b) => a.d - b.d)[0];
+    // (konum kabaysa — iPhone'da "Hassas Konum" kapalıyken birkaç km — yanlış mera seçilmesin)
+    if (editing.lat != null && !$('#catch-spot').value && !(editing.acc > 300)) {
+      const near = state.spots.filter(sp => Number.isFinite(sp.lat) && Number.isFinite(sp.lng)).map(sp => ({ sp, d: distM(editing, sp) })).sort((a, b) => a.d - b.d)[0];
       if (near && near.d <= 1500) { $('#catch-spot').value = near.sp.id; toast(`Mera: ${near.sp.name} (${Math.round(near.d)} m) seçildi`); }
     }
   });
@@ -2276,7 +2328,15 @@ function bindEvents() {
     }
     if (e.target.id === 'import-file' && e.target.files[0]) importBackup(e.target.files[0]);
   });
-  $('#more-content').addEventListener('submit', e => { if (e.target.id === 'group-create') { e.preventDefault(); onGroupAction('create'); } });
+  $('#more-content').addEventListener('submit', e => {
+    if (e.target.id === 'group-create') { e.preventDefault(); onGroupAction('create'); }
+    if (e.target.id === 'group-join') {
+      e.preventDefault();
+      const code = grp.extractCode($('#group-join-link').value);
+      if (!code) { toast('Linkte grup kodu bulunamadı. Davet linkinin tamamını yapıştırın.', 5000); return; }
+      grp.exitGroupTab(); location.href = grp.groupLink(code);
+    }
+  });
   $('#group-exit').addEventListener('click', () => { grp.exitGroupTab(); location.href = location.pathname; });
   // Yüklenemeyen fotoğraf (satır içi kod yerine tek dinleyici)
   document.addEventListener('error', e => {
@@ -2301,17 +2361,22 @@ function bindEvents() {
 }
 
 // ————————————————— Başlat —————————————————
+// Açılış: bir adım hata verse de uygulama çizilir (boş ekran kalmasın), hata kullanıcıya gösterilir
 async function init() {
-  bindEvents();
-  bindSugg();
-  setupResize();
-  setupInstallHint();
-  await setupGroup(); // ?grup=KOD ile açıldıysa grubun veritabanına geç
-  await loadData();
-  refreshAll();
-  showTab('map'); // uygulama her açılışta haritayla başlar
-  db.requestPersistence();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const step = async (name, fn) => { try { await fn(); } catch (e) { console.error(name, e); toast(`⚠️ ${name} açılamadı: ${e?.message || e}. Sayfayı yenileyin.`, 7000); } };
+  try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch { /* yok */ }
+  dialogFallback();
+  await step('Düğmeler', bindEvents);
+  await step('Arama', bindSugg);
+  await step('Ekran', setupResize);
+  await step('Kurulum', setupInstallHint);
+  await step('Grup', setupGroup); // ?grup=KOD ile açıldıysa grubun veritabanına geç
+  await step('Kayıtlar', async () => {
+    try { await loadData(); } catch (e) { e.message = `${e?.message || e}. Kayıtlarınız silinmedi (gizli mod ya da depolama kapalı olabilir)`; throw e; }
+  });
+  await step('Ekran', refreshAll);
+  await step('Harita', () => showTab('map')); // uygulama her açılışta haritayla başlar
+  try { db.requestPersistence(); } catch { /* yok */ }
 }
 
 init();

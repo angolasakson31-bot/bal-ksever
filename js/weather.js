@@ -127,7 +127,7 @@ async function nearestSeaMarine(lat, lng) {
 
 // Bir nokta için 5 gün geçmiş + 7 gün tahmin
 const fUrlFor = (la, ln) => `${FORECAST}?latitude=${la}&longitude=${ln}&timezone=auto&forecast_days=7&past_days=5&wind_speed_unit=kmh&models=best_match&hourly=${HOURLY}&daily=sunrise,sunset`;
-const stored = k => { try { return JSON.parse(localStorage.getItem('wx2:' + k)); } catch { return null; } };
+const stored = k => { try { const c = JSON.parse(localStorage.getItem('wx2:' + k)); return Array.isArray(c?.f?.hourly?.time) ? c : null; } catch { return null; } };
 function fromStore(k, c, extra = {}) {
   const cond = normalize(c.f, c.m, null);
   return Object.assign(cond, { fetchedAt: c.fetchedAt, marineDist: c.marineDist || 0, marineStale: !!c.marineStale }, extra);
@@ -221,7 +221,7 @@ export const condKey = (lat, lng, wantSea) => key(lat, lng) + (wantSea ? ':s' : 
 // ±1 saat: sağanaklar modellerde çoğu zaman bir saat erken/geç görünür; tam saat aranırsa "yağmaz" denip yağabilir.
 // 0,25 mm: modeller çok hafif, iz düzeyinde yağışı gerçekte olduğundan sık gösterir; 0,1 mm eşiği açık havada bile
 // yüksek ihtimal verdiriyordu.
-// Sonuç telefonda 3 saat saklanır (modeller 3–6 saatte bir güncellenir).
+// Sonuç telefonda 3 saat saklanır (ICON 3–6 saatte, ECMWF Avrupa günde iki kez güncellenir).
 const ENSEMBLE = 'https://ensemble-api.open-meteo.com/v1/ensemble';
 const RP_TTL = 3 * 3600e3;
 const rpMem = new Map();
@@ -235,22 +235,26 @@ function parseRainEns(j) {
   const p = h.time.map((_, i) => {
     let n = 0, wet = 0;
     for (const v of series) {
-      if (v[i] == null) continue;
+      // v[j] = (t[j]−1 sa, t[j]] aralığının toplamı; T satırı T..T+1 dilimidir → pencere T−1..T+2
+      const x = v[i + 1];
+      if (x == null) continue;
       n++;
-      if ((v[i - 1] ?? 0) + v[i] + (v[i + 1] ?? 0) >= 0.25) wet++;
+      if ((v[i] ?? 0) + x + (v[i + 2] ?? 0) >= 0.25) wet++;
     }
     return n >= 20 ? Math.round(100 * wet / n) : null;
   });
-  return { t0: localDate(h.time[0], off).getTime(), p, members: series.length, at: Date.now() };
+  return { t0: localDate(h.time[0], off).getTime(), p, members: series.length, ecmwf: Object.keys(h).some(k => k.includes('ecmwf')), at: Date.now() };
 }
 export async function getRainEns(lat, lng, { force = false } = {}) {
   const k = 'rp1:' + key(lat, lng);
   let c = rpMem.get(k);
   if (!c) { try { c = JSON.parse(localStorage.getItem(k)); } catch { c = null; } }
   if (!force && c && Date.now() - c.at < RP_TTL) { rpMem.set(k, c); return c; }
-  for (const models of RP_MODELS) {
+  // ECMWF Avrupa alanı 33°K–37°D dışında boş döner (Doğu Karadeniz, Doğu Anadolu): dünya geneli ECMWF'yi kullan
+  const list = lat < 33.01 || lng >= 37 ? RP_MODELS.slice(1) : RP_MODELS;
+  for (const models of list) {
     try {
-      const v = parseRainEns(await getJson(`${ENSEMBLE}?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}&hourly=precipitation&models=${models}&past_days=1&forecast_days=5&timezone=auto`, 1, 12000));
+      const v = parseRainEns(await getJson(`${ENSEMBLE}?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}&hourly=precipitation&models=${models}&past_days=1&forecast_days=7&timezone=auto`, 1, 12000));
       if (v) {
         rpMem.set(k, v);
         try {
@@ -274,7 +278,7 @@ export function applyRainEns(cond, ens) {
     r.rainProb = v ?? r.rainProbBase;
     r.rainEns = v != null;
   }
-  cond.rainEnsAt = ens.at; cond.rainMembers = ens.members;
+  cond.rainEnsAt = ens.at; cond.rainMembers = ens.members; cond.rainEcmwf = ens.ecmwf !== false;
 }
 
 // ——— Son 60 günün günlük hava sıcaklığı (göl/dere suyu sıcaklığı tahmini için) ———
@@ -573,7 +577,7 @@ const WT_KEY = 'wt4:';
 function readWater(lat, lng) {
   try {
     const c = JSON.parse(localStorage.getItem(WT_KEY + key(lat, lng)));
-    if (!c?.type) return null;
+    if (!['sea', 'lake', 'river'].includes(c?.type) || (c.name != null && typeof c.name !== 'string')) return null;
     const age = Date.now() - (c.at || 0);
     return age < (c.source === 'osm' || c.source === 'user' ? 90 : 7) * 864e5 ? c : null;
   } catch { return null; }

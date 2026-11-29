@@ -1,5 +1,5 @@
 // Çevrimdışı çalışma: uygulama dosyalarını önbelleğe al.
-const VERSION = 'rastgele-v84';
+const VERSION = 'rastgele-v86';
 const TILES = 'tiles2'; // eski 'tiles' önbelleği (sınırsız büyüyordu) silinir
 const TILE_MAX = 1500;
 const CORE = [
@@ -51,6 +51,12 @@ self.addEventListener('fetch', e => {
     }
     return res;
   });
+  // Sayfa önbellekten (eski sürüm) açıldıysa o sayfanın betik/stilleri de önbellekten gelsin: eski sayfa + yeni betik
+  // karışınca uygulama boş açılıyordu
+  if (same && e.request.mode !== 'navigate' && staleClients.has(e.clientId)) {
+    e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || net));
+    return;
+  }
   const cached = () => caches.match(e.request, { ignoreSearch: true }).then(r => r
     // Sayfa yedeği yalnız sayfa açılışında; betik/stil yerine sayfa vermek hataya yol açar
     || (e.request.mode === 'navigate' ? caches.match('index.html') : null));
@@ -59,12 +65,16 @@ self.addEventListener('fetch', e => {
     const finish = r => { if (!done && r) { done = true; resolve(r); } };
     // Zaman aşımı yalnız sayfa açılışında: betik/stil dosyaları ağdan gelir, yalnız ağ hatasında kayıtlıdan
     // (yoksa yavaş ağda eski ve yeni dosyalar karışır, uygulama boş açılır)
-    const t = e.request.mode === 'navigate' ? setTimeout(() => cached().then(finish), 4000) : null;
+    const t = e.request.mode === 'navigate' ? setTimeout(() => cached().then(r => {
+      if (r && !done && e.resultingClientId) { staleClients.add(e.resultingClientId); if (staleClients.size > 50) staleClients.delete(staleClients.values().next().value); }
+      finish(r);
+    }), 4000) : null;
     net.then(r => { clearTimeout(t); finish(r); })
       .catch(() => { clearTimeout(t); cached().then(r => { finish(r); if (!done) { done = true; resolve(Response.error()); } }); });
   }));
 });
 
+const staleClients = new Set();
 let trimming = false;
 async function trimTiles(c) {
   if (trimming) return;

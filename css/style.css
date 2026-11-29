@@ -151,7 +151,7 @@ label.check input { width: auto; }
 
 /* Dialog */
 dialog {
-  width: min(560px, calc(100vw - 16px)); max-height: calc(100dvh - 32px);
+  width: min(560px, calc(100vw - 16px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
   border: 0; border-radius: 18px; padding: 18px 16px; background: var(--surface); color: var(--text);
 }
 dialog::backdrop { background: rgba(0,0,0,.5); }
@@ -275,7 +275,7 @@ dialog h2 { margin: 0 0 6px; font-size: 1.2rem; }
 
 /* Nokta detayı (tam ekran) */
 dialog.full {
-  width: 100vw; max-width: 760px; height: 100dvh; max-height: 100dvh; margin: 0 auto; border-radius: 0;
+  width: 100vw; max-width: 760px; height: 100vh; max-height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0 auto; border-radius: 0;
   padding: calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 20px); background: var(--bg);
 }
 .wx-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
@@ -440,7 +440,7 @@ body.map-mode main { padding: 0; max-width: none; }
   position: fixed; left: 0; right: 0; top: var(--top-h, 56px);
   bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); overflow: hidden;
 }
-#tab-map #map { position: absolute; inset: 0; height: auto; min-height: 0; border: 0; border-radius: 0; z-index: auto; }
+#tab-map #map { position: absolute; top: 0; right: 0; bottom: 0; left: 0; height: auto; min-height: 0; border: 0; border-radius: 0; z-index: auto; }
 .map-float-top { position: absolute; top: 10px; left: 10px; right: 62px; z-index: 700; }
 .map-float-top:has(.map-results:not([hidden])) { z-index: 850; }
 .map-float-top.open { z-index: 850; }
@@ -863,11 +863,11 @@ button, a, input, select, label, .rank-item, .chip, .leaflet-popup-content { tou
 .catch-thumb { cursor: zoom-in; }
 div.catch-thumb { cursor: inherit; }
 .pop-photo { width: 180px; max-height: 200px; object-fit: cover; border-radius: 8px; display: block; margin-bottom: 4px; cursor: zoom-in; }
-.photo-view { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border-radius: 0; background: #000; color: #fff;
+.photo-view { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border-radius: 0; background: #000; color: #fff;
   display: none; flex-direction: column; align-items: center; justify-content: center; }
 .photo-view[open] { display: flex; }
 .photo-view::backdrop { background: #000; }
-.photo-view img { max-width: 100%; max-height: calc(100dvh - 110px); object-fit: contain; }
+.photo-view img { max-width: 100%; max-height: calc(100vh - 110px); max-height: calc(100dvh - 110px); object-fit: contain; }
 .photo-cap { padding: 10px 16px 0; text-align: center; line-height: 1.4; }
 .photo-close { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: 12px; font-size: .8rem; opacity: .75; background: rgba(255,255,255,.12); padding: 4px 10px; border-radius: 99px; }
 .link-btn { border: 0; background: none; color: var(--primary); font: inherit; font-size: .8rem; padding: 0 2px; text-decoration: underline; cursor: pointer; }
@@ -921,3 +921,33 @@ div.catch-thumb { cursor: inherit; }
 .trash-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border)} .warn-box{background:#fff4e0;color:#6a4b00;border-radius:10px;padding:8px;margin:8px 0}
 
 .round-btn.catch-btn { font-size: .78rem; background: var(--primary); color: var(--primary-ink); }
+
+/* Eski iPhone (iOS 15.3 ve öncesi): <dialog> yedeği */
+.no-dialog dialog:not([open]) { display: none; }
+.no-dialog dialog[open] { display: block; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 3000; max-height: 90vh; overflow: auto; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); }
+
+/* iPhone: çentik/ana ekran çizgisi, yatay ekran, kısa ekran, dokunma alanları */
+dialog { max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+.map-fabs { z-index: 760; bottom: min(calc(var(--card-h, 260px) + 14px), calc(100% - 128px)); }
+@media (max-height: 640px) {
+  .carousel-wrap:has(.here-card:not([hidden])) #rank-list,
+  .carousel-wrap:has(.here-card:not([hidden])) #rank-dots { display: none; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .map-float-top { right: auto; width: calc(50% - 16px); }
+  .carousel-wrap { left: 50%; }
+  .map-fabs { right: auto; left: 8px; top: auto; bottom: 8px; flex-direction: row; }
+  .install-hint { display: none; }
+  .map-float-top .map-results { max-height: calc(100vh - var(--top-h, 56px) - var(--nav-h) - 100px); }
+}
+#tab-map.active { left: env(safe-area-inset-left); right: env(safe-area-inset-right); }
+.topbar, body.map-mode .topbar, .group-bar, .install-hint { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+.bottom-nav { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+dialog.full { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+#wx-close { position: fixed; top: calc(env(safe-area-inset-top) + 6px); right: max(6px, env(safe-area-inset-right)); z-index: 10; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+.dtabs { padding-right: 56px; }
+#name-dialog { margin: calc(env(safe-area-inset-top) + 16px) auto auto; border-radius: 18px; }
+.here-close::after, .prm::after, #install-close::after { content: ''; position: absolute; inset: -8px; }
+#install-close { position: relative; }
+.prm { width: 32px; height: 32px; }
+#rank-refresh { min-width: 36px; min-height: 36px; }

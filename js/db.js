@@ -20,7 +20,10 @@ export function onWrite(fn) { writeHook = fn; }
 function open() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const fail = err => { dbPromise = null; reject(err); };
+    if (typeof indexedDB === 'undefined' || !indexedDB) { fail(new Error('Bu tarayıcıda kayıt deposu kapalı (gizli mod?)')); return; }
+    let req;
+    try { req = indexedDB.open(DB_NAME, DB_VERSION); } catch (e) { fail(e); return; }
     req.onupgradeneeded = () => {
       const db = req.result;
       for (const name of STORES) {
@@ -33,8 +36,12 @@ function open() {
       db.onversionchange = () => { db.close(); if (dbPromise) dbPromise = null; };
       resolve(db);
     };
-    req.onerror = () => { dbPromise = null; reject(req.error); };
-    req.onblocked = () => { try { window.dispatchEvent(new CustomEvent('db-blocked')); } catch { /* yok */ } };
+    req.onerror = () => fail(req.error);
+    // Eski sürüm başka sekmede/arka planda açık kalmışsa yükseltme bekler: sonsuza dek beklemesin
+    req.onblocked = () => {
+      try { window.dispatchEvent(new CustomEvent('db-blocked')); } catch { /* yok */ }
+      setTimeout(() => { if (req.readyState !== 'done') fail(new Error('Uygulama başka bir sekmede açık. Diğer sekmeleri kapatıp sayfayı yenileyin')); }, 8000);
+    };
   });
   return dbPromise;
 }
