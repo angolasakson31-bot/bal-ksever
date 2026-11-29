@@ -18,7 +18,7 @@ export const photoReady = () => { const c = cloud(); return !!(c.cloud && c.pres
 
 export const group = { code: null, name: null, online: false, pending: 0, failed: 0, lastSync: 0 };
 // İsim her grup için ayrı saklanır (bir grupta 'Ahmet', diğerinde 'Kaptan' olabilir)
-function groupNames() { try { return JSON.parse(ls('groupNames') || '{}'); } catch { return {}; } }
+function groupNames() { try { const m = JSON.parse(ls('groupNames') || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch { return {}; } }
 export const myName = (code = group.code) => (code ? groupNames()[code] : '') || '';
 export const lastName = () => ls('myName') || ''; // son kullanılan isim (yeni grupta öneri)
 export function setMyName(n, code = group.code) {
@@ -30,22 +30,33 @@ export function setMyName(n, code = group.code) {
 }
 
 const CODE_RE = /^[A-Za-z0-9]{16,40}$/;
+// Metinden grup kodunu ayıkla: WhatsApp'ın eklediği nokta, yıldız, görünmez boşluk vb. atılır
+export const extractCode = t => { const m = String(t || '').match(/[A-Za-z0-9]{16,40}/); return m ? m[0] : null; };
 const ss = { get: () => { try { return sessionStorage.getItem('grup'); } catch { return null; } }, set: v => { try { v ? sessionStorage.setItem('grup', v) : sessionStorage.removeItem('grup'); } catch { /* yok */ } } };
+// Ana ekrana eklenmiş uygulama: iOS kapatıp açınca sekme belleği silinir; son açık grup kalıcı olarak hatırlanır
+const standalone = () => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch { return false; } };
+const lastGroup = { get: () => ls('lastGroup'), set: v => { try { v ? localStorage.setItem('lastGroup', v) : localStorage.removeItem('lastGroup'); } catch { /* yok */ } } };
+// Linkte "grup" var ama kod okunamadıysa (bozuk link) true
+export const badGroupLink = () => { const p = new URLSearchParams(location.search); const raw = p.get('grup') ?? p.get('Grup'); return raw != null && !extractCode(raw); };
 // Grup kodu linkten alınır, sonra adres çubuğundan silinir (geçmişte, ekran görüntüsünde, paylaşımda görünmesin);
 // sayfa yenilenince aynı sekmede grup açık kalsın diye sekme belleğinde tutulur.
 export const codeFromUrl = () => {
-  const c = new URLSearchParams(location.search).get('grup') || ss.get();
+  const p = new URLSearchParams(location.search);
+  const c = extractCode(p.get('grup') ?? p.get('Grup')) || ss.get() || (standalone() ? lastGroup.get() : null);
   return c && CODE_RE.test(c) ? c : null;
 };
 export function hideCodeInUrl(code) {
   ss.set(code);
-  try { if (new URLSearchParams(location.search).has('grup')) history.replaceState(null, '', location.pathname); } catch { /* yok */ }
+  if (standalone()) lastGroup.set(code);
+  // Sekme belleği yoksa (bazı gizli/uygulama içi tarayıcılar) kod adreste kalır, yoksa yenileyince grup kaybolurdu
+  if (ss.get() !== code) return;
+  try { const p = new URLSearchParams(location.search); if (p.has('grup') || p.has('Grup')) history.replaceState(null, '', location.pathname); } catch { /* yok */ }
 }
-export const exitGroupTab = () => ss.set(null);
+export const exitGroupTab = () => { ss.set(null); lastGroup.set(null); };
 export const groupLink = code => `${location.origin}${location.pathname}?grup=${code}`;
 
 // Katılınan gruplar (bu telefonda)
-export function joinedGroups() { try { return JSON.parse(ls('groups') || '[]'); } catch { return []; } }
+export function joinedGroups() { try { const x = JSON.parse(ls('groups') || '[]'); return Array.isArray(x) ? x.filter(g => g && typeof g.code === 'string') : []; } catch { return []; } }
 function rememberGroup(code, name) {
   const list = joinedGroups().filter(g => g.code !== code);
   list.unshift({ code, name: name || 'Grup' });
@@ -89,8 +100,8 @@ export async function hello(force = false) {
 }
 
 // Grup adı (katılırken isim sorulmadan önce; sunucu uyuyorsa en fazla 4 sn beklenir)
-export async function groupInfo(code) {
-  try { return await Promise.race([api(`/api/g/${code}`), new Promise(r => setTimeout(() => r(null), 4000))]); } catch { return null; }
+export async function groupInfo(code, waitMs = 1500) {
+  try { return await Promise.race([api(`/api/g/${code}`), new Promise(r => setTimeout(() => r(null), waitMs))]); } catch { return null; }
 }
 export async function createGroup(name, by) {
   const r = await api('/api/groups', { method: 'POST', body: JSON.stringify({ name, by }) });
@@ -111,9 +122,19 @@ export async function enterGroup(code, onChange) {
   db.onWrite(queueChange);
   await countQueue();
   // Grup adını sunucudan al (sunucu uyuyorsa sonra gelir)
+  const known = joinedGroups().some(g => g.code === code);
   api(`/api/g/${code}`).then(info => { group.name = info.name; group.online = true; rememberGroup(code, info.name); listener({ info: true }); })
-    .catch(e => { if (e.status === 404) listener({ error: e.message }); });
-  rememberGroup(code, group.name);
+    .catch(async e => {
+      if (!(e.status === 404 && /Grup bulunamadı/.test(e.message))) return;
+      // Yalnız ilk kez açılan, hiç eşitlenmemiş ve telefonda bekleyen kaydı olmayan grup otomatik kapatılır.
+      // (Sunucu boş/yanlış veritabanıyla açılırsa bilinen grupların kayıtları silinmesin.)
+      const waiting = (await db.getAll('outbox').catch(() => [1])).length;
+      const synced = (await db.get('meta', 'since').catch(() => null))?.v;
+      if (!known && !waiting && !synced) listener({ notFound: true, error: e.message });
+      else listener({ error: 'Sunucu bu grubu şu an bulamıyor. Kayıtların telefonda duruyor, silinmedi.' });
+    });
+  // Sunucu henüz cevap vermediyse de listeye eklenir (sunucu uyuyor olabilir); yalnız "grup yok" cevabında çıkarılır
+  if (!known) rememberGroup(code, group.name);
   sync();
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) sync(); }, 20000);
@@ -146,8 +167,15 @@ async function uploadPhoto(blob, id) {
   fd.append('file', blob, `${id}.jpg`);
   fd.append('upload_preset', c.preset);
   fd.append('folder', `rastgele/${await folderFor(group.code)}`); // grup kodu fotoğraf adresinde görünmesin
-  const res = await fetch(`https://api.cloudinary.com/v1_1/${c.cloud}/image/upload`, { method: 'POST', body: fd });
-  const j = await res.json().catch(() => ({}));
+  // Zayıf bağlantıda takılan yükleme bütün eşitlemeyi durdurmasın: 60 sn sonra vazgeç (sonra yeniden denenir)
+  let ctl = null, t = null;
+  try { ctl = new AbortController(); t = setTimeout(() => ctl.abort(), 60000); } catch { /* eski tarayıcı */ }
+  let res, j;
+  try {
+    res = await fetch(`https://api.cloudinary.com/v1_1/${c.cloud}/image/upload`, { method: 'POST', body: fd, signal: ctl?.signal });
+    j = await res.json().catch(() => ({}));
+  } catch (e) { throw new Error(e?.name === 'AbortError' ? 'Fotoğraf yüklemesi zaman aşımına uğradı' : (e?.message || 'Fotoğraf yüklenemedi')); }
+  finally { clearTimeout(t); }
   if (!res.ok || !j.secure_url) throw Object.assign(new Error(j.error?.message || 'Fotoğraf yüklenemedi'), { status: res.status });
   const url = safePhotoUrl(j.secure_url.replace('/upload/', '/upload/c_limit,w_1280,q_auto,f_auto/'));
   if (!url) throw Object.assign(new Error('Fotoğraf adresi geçersiz'), { status: 400 });
@@ -198,7 +226,8 @@ async function flush() {
   for (const q of queue) {
     try { await sendOne(q); }
     catch (e) {
-      if (permanent(e)) { await db.put('outbox', { ...q, failed: true, error: e.message || String(e) }, { silent: true }); continue; }
+      // "Grup bulunamadı" tek kaydın değil, grubun sorunu: kayıtlar "gönderilemedi"ye düşmesin, sonra yine denensin
+      if (permanent(e) && !(e.status === 404 && /Grup bulunamadı/.test(e.message || ''))) { await db.put('outbox', { ...q, failed: true, error: e.message || String(e) }, { silent: true }); continue; }
       netErr = e; break;
     }
     // Bu arada aynı kayıt yeniden değiştiyse sıradan silme
@@ -234,7 +263,7 @@ async function pull() {
       if (!STORE_OK.has(it.store) || !it.id) continue;
       // Telefondaki yeni hali gönderilmeyi bekliyor (o an bakılır: eşitleme sürerken yapılan düzenleme ezilmesin)
       const q = await db.get('outbox', `${it.store}:${it.id}`);
-      if (q && !q.failed) continue;
+      if (q) continue; // "gönderilemedi" olan düzenleme de sunucudaki eski kopyayla ezilmesin
       if (it.deleted) {
         const old = await db.get(it.store, it.id);
         if (old) { changed = true; await db.toTrash(it.store, old, it.by); await db.remove(it.store, it.id, { silent: true }); }
@@ -247,7 +276,7 @@ async function pull() {
       if (!doc) continue;
       if (local?.photo && doc.photoUrl === local.photoUrl) doc.photo = local.photo; // fotoğraf dosyası telefonda dursun
       if (Array.isArray(local?.photos)) {
-        doc.photos ??= [];
+        if (doc.photos == null) doc.photos = [];
         const mine = new Map(local.photos.filter(p => p.blob).map(p => [p.id, p]));
         doc.photos = doc.photos.map(p => (mine.get(p.id)?.url === p.url ? { ...p, blob: mine.get(p.id).blob } : p));
         // Yüklenemeyen (yalnız bu telefonda duran) fotoğraflar silinmesin

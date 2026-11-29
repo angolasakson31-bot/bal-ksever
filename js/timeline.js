@@ -17,7 +17,7 @@ const lerpAngle = (a, b, f) => {
 // a: analyze() sonucu { place, cond, type, rows }
 export function rowAt(a, date) {
   const t = roundQ(date).getTime();
-  a.slotCache ??= new Map();
+  if (!a.slotCache) a.slotCache = new Map();
   if (a.slotCache.has(t)) return a.slotCache.get(t);
   const H = a.cond.hours;
   let lo = 0, hi = H.length - 1, i = -1;

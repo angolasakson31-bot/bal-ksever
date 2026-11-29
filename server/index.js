@@ -213,13 +213,16 @@ async function main() {
 
       // Kaydet / sil: PUT|DELETE /api/g/:code/:store/:id
       if (p.length === 5 && STORES.has(p[3]) && ID_RE.test(p[4]) && (req.method === 'PUT' || req.method === 'DELETE')) {
-        if (limited(ip, 'write', 120, 60e3)) return send(res, 429, { error: 'Çok fazla kayıt, biraz bekleyin' }, origin);
+        // Arkadaşlar aynı ağdan (tek IP) toparlanırken birbirini kilitlemesin: sınır IP + grup başına
+        if (limited(ip + ':' + code, 'write', 300, 60e3)) return send(res, 429, { error: 'Çok fazla kayıt, biraz bekleyin' }, origin);
         const [, , , st, id] = p;
         const _id = `${code}:${st}:${id}`;
         const body = req.method === 'PUT' ? ((await readBody(req)) || {}) : {};
         const by = cleanText(body.by ?? url.searchParams.get('by'), 30);
         const prev = await store.getItem(_id);
         const now = Date.now();
+        // Hiç olmayan kaydı silmek iz bırakmasın (sınıra sayılmayan sahte silmelerle veritabanı şişirilemesin)
+        if (req.method === 'DELETE' && !prev) return send(res, 200, { ok: true, updatedAt: now }, origin);
         const item = { _id, g: code, store: st, id, updatedAt: now, by, createdBy: prev?.createdBy || by, createdAt: prev?.createdAt || now };
         // Silinen kaydın içeriği saklanır (yanlışlıkla silmede veritabanından geri getirilebilsin)
         if (req.method === 'DELETE') Object.assign(item, { deleted: true, doc: null, deletedDoc: prev?.doc || prev?.deletedDoc || null });
