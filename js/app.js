@@ -885,7 +885,7 @@ function renderModeToggle() {
 
 // Simge yağmur göstermiyor ama ihtimal yüksekse küçük damla ekle
 const isRainCode = c => c != null && (c >= 51 && c <= 67 || c >= 80);
-const wxIcon = r => weatherIcon(r.code, r.isDay) + ((r.rainProb ?? 0) >= 50 && !isRainCode(r.code) ? '<sup class="drop">💧</sup>' : '');
+const wxIcon = r => weatherIcon(r.code, r.isDay) + (((r.rainProb ?? 0) >= 50 || r.precip >= 0.2) && !isRainCode(r.code) ? '<sup class="drop">💧</sup>' : '');
 const rainText = (r, unit) => `💧${r.rainProb == null ? '—' : '%' + fmt(r.rainProb)}${r.precip >= 0.1 ? `<br>${fmt(r.precip, 1)}${unit}` : ''}`;
 const scorePill = r => `<span class="score-pill" style="background:${scoreColor(r.score)}">${fmt(r.score, 1)}</span>`;
 
