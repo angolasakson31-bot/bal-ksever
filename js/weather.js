@@ -353,6 +353,8 @@ function normalize(f, m, q) {
   // Yağış, yağış ihtimali, hamle ve hava kodu Open-Meteo'da "önceki saatin" değeridir: [T] = T−1..T arası.
   // Bizde T satırı T..T+1 dilimini anlatır → bir sonraki değer okunur (dizinin sonunda eldeki).
   const next = (arr, i) => pick(arr, i + 1) ?? pick(arr, i);
+  // Hava kodu: yağış/sis/fırtına saatin tamamını anlatır; kuru hava kodu (bulutluluk) o anki bulut oranıyla aynı saatten alınır
+  const codeAt = i => { const a = pick(h.weather_code, i), b = next(h.weather_code, i); return b == null || b >= 45 || a == null || a >= 45 ? b : a; };
   const hours = h.time.map((t, i) => {
     const date = localDate(t, off);
     const j = mi.get(date.getTime());
@@ -370,7 +372,7 @@ function normalize(f, m, q) {
       precip: next(h.precipitation, i),
       rainProb: next(h.precipitation_probability, i),
       cloud: pick(h.cloud_cover, i),
-      code: next(h.weather_code, i),
+      code: codeAt(i),
       isDay: pick(h.is_day, i),
       wave: pick(m?.hourly?.wave_height, j),
       waveDir: pick(m?.hourly?.wave_direction, j),

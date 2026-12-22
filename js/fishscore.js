@@ -55,7 +55,6 @@ export function solunar(date, lat, lng) {
 // ——— Yardımcılar ———
 const avg = a => { const v = a.filter(x => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 const sum = a => a.filter(x => x != null).reduce((s, x) => s + x, 0);
-const max = a => { const v = a.filter(x => x != null); return v.length ? Math.max(...v) : null; };
 
 // Güneşin öğle yüksekliği (derece): 90 − |enlem − güneşin dik açısı|
 export function noonElevation(date, lat) {
@@ -90,6 +89,13 @@ function curve(pts, x) {
 }
 const r1 = v => Math.round(v * 10) / 10;
 // Göl suyu sıcaklığının puana etkisi (sazan, kızılkanat gibi ılık su balıkları: 17–26 °C en iyi, 29'a kadar beslenir)
+// Dere ve deniz için aynı yaklaşım: sınırda (ör. 9,9 / 10,0 °C) puan atlamasın
+const RIVER_TEMP = [[4, -1.5], [7, -0.8], [10, -0.2], [12, 0], [16, 1], [22, 1], [25, -0.3], [27, -0.8]];
+const SEA_TEMP = [[6, -0.5], [8, 0], [12, 0], [15, 0.6], [21, 0.6], [24, 0], [26, 0], [28, -0.3]];
+// 3 saatlik basınç değişimi (hPa). ±0.7: günlük doğal basınç dalgası sayılmaz
+const PRESSURE_3H = [[-4.5, -0.3], [-3, 0], [-2, 0.4], [-1.3, 0.4], [-0.7, 0], [1.2, 0], [2.5, -0.4]];
+// Rüzgar puanının hız eğrisi
+const WIND_SPEED = { sea: [[3, 5.5], [6, 7.5], [17, 7.5], [25, 5], [33, 3], [40, 1]], fresh: [[2, 5.5], [5, 7.5], [17, 7.5], [25, 5], [33, 2.5], [40, 1]] };
 const LAKE_TEMP = [[4, -1.5], [8, -0.5], [12, 0], [17, 1], [26, 1], [29, 0], [31, -0.5]];
 
 // ——— Tatlı su sıcaklığı tahmini ———
@@ -221,20 +227,19 @@ export function scoreRow(r, i, hours, suns, type, lat, lng, spanMin = 60, shore 
     let cooled = false;
     if (wt != null) {
       if (type === 'sea') {
-        if (wt >= 14 && wt <= 21) add(0.6, `Su ${wt.toFixed(0)} °C: ideal aralık`);
-        else if (wt < 7) add(-0.5, `Su çok soğuk (${wt.toFixed(1)} °C)`); // kış levreği/mezgit 7–9 °C'de de avlanır
-        else if (wt > 26) add(-0.3, `Su çok sıcak (${wt.toFixed(0)} °C)`);
-        else add(0, `Su ${wt.toFixed(0)} °C`);
+        const v = r1(curve(SEA_TEMP, wt)); // kış levreği/mezgit 7–9 °C'de de avlanır
+        add(v, v >= 0.4 ? `Su ${wt.toFixed(0)} °C: ideal aralık` : v > 0 ? `Su ${wt.toFixed(0)} °C: uygun`
+          : v < 0 ? (wt < 12 ? `Su çok soğuk (${wt.toFixed(1)} °C)` : `Su çok sıcak (${wt.toFixed(0)} °C)`) : `Su ${wt.toFixed(0)} °C`);
       } else {
         if (type === 'lake') {
           const v = r1(curve(LAKE_TEMP, wt));
           add(v, v >= 0.7 ? `Su ~${wt.toFixed(0)} °C: balık aktif` : v <= -1 ? `Su çok soğuk (~${wt.toFixed(0)} °C), balık uyuşuk`
             : v < 0 ? (wt < 12 ? `Su soğuk (~${wt.toFixed(0)} °C)` : `Su çok sıcak (~${wt.toFixed(0)} °C)`) : `Su ~${wt.toFixed(0)} °C: ılıyor`);
-        } else if (wt >= 16 && wt <= 22) add(1, `Su ~${wt.toFixed(0)} °C: balık aktif`);
-        else if (wt < 6) add(-1.5, `Su çok soğuk (~${wt.toFixed(0)} °C), balık uyuşuk`);
-        else if (wt < 10) add(-0.5, `Su soğuk (~${wt.toFixed(0)} °C)`);
-        else if (wt > 24) add(-0.5, `Su ılık (~${wt.toFixed(0)} °C), oksijen azalır`);
-        else add(0, `Su ~${wt.toFixed(0)} °C`);
+        } else {
+          const v = r1(curve(RIVER_TEMP, wt));
+          add(v, v >= 0.7 ? `Su ~${wt.toFixed(0)} °C: balık aktif` : v <= -0.9 && wt < 12 ? `Su çok soğuk (~${wt.toFixed(0)} °C), balık uyuşuk`
+            : v < 0 ? (wt < 12 ? `Su soğuk (~${wt.toFixed(0)} °C)` : `Su ılık (~${wt.toFixed(0)} °C), oksijen azalır`) : `Su ~${wt.toFixed(0)} °C`);
+        }
         // Ani soğuma: su modeli soğumayı zaten kısmen gösterir; kıyı sığlığı için küçük ek ceza
         const recent = avg(hours.slice(Math.max(0, i - 48), i + 1).map(h => h.temp));
         const before = avg(hours.slice(Math.max(0, i - 120), Math.max(0, i - 48)).map(h => h.temp));
@@ -251,9 +256,10 @@ export function scoreRow(r, i, hours, suns, type, lat, lng, spanMin = 60, shore 
       else { waveNeg = -r1(Math.min(3, (r.wave - 1) * 3)); waveNegText = r.wave >= 2 ? `Dalga tehlikeli (${r.wave.toFixed(1)} m)` : `Dalga yüksek (${r.wave.toFixed(1)} m)`; }
       if (r.wave >= 2) danger = true;
       // Fırtına sonrası bulanık su
-      const maxPast = max(past(36).map(h => h.wave));
-      const murky = r1(0.8 * clamp((1.2 - r.wave) / 0.4, 0, 1));
-      if (maxPast != null && maxPast >= 1.5 && murky > 0) add(murky, 'Fırtına sonrası bulanık su (levrek için iyi)');
+      // 1,3 m'den sonra başlar, 1,7 m'de tam; 24 saatten sonra su yavaş yavaş durulur, 36 saatte biter
+      const recent = past(36), storm = Math.max(0, ...recent.map((h, k) => (h.wave == null ? 0 : clamp((h.wave - 1.3) / 0.4, 0, 1) * clamp((36 - (recent.length - k)) / 12, 0, 1))));
+      const murky = r1(0.8 * storm * clamp((1.2 - r.wave) / 0.4, 0, 1));
+      if (murky > 0) add(murky, 'Fırtına sonrası bulanık su (levrek için iyi)');
     }
 
     // 4) Rüzgar (25 km/s'ten sonra ceza yavaş yavaş artar)
@@ -263,12 +269,12 @@ export function scoreRow(r, i, hours, suns, type, lat, lng, spanMin = 60, shore 
       if (type === 'sea') {
         const windNeg = r.wind < 25 ? 0 : -r1(Math.min(2.5, (r.wind - 25) / 6));
         const windNegText = r.wind >= 40 ? 'Rüzgar çok sert' : windNeg ? 'Rüzgar sert, atış zor' : '';
-        if (r.wind >= 5 && r.wind < 20) add(0.3, 'Rüzgar hafif-orta');
+        if (r.wind >= 5 && r.wind < 20 && !(r.gust >= 45)) add(0.3, 'Rüzgar hafif-orta');
         if (r.wind >= 40) danger = true;
         seaNeg = joinNeg(waveNeg, windNeg);
         if (seaNeg) add(r1(seaNeg), [windNegText, waveNegText].filter(Boolean).join(' · '));
       } else {
-        if (r.wind >= 4 && r.wind < 20) add(0.3, 'Hafif rüzgar, suda kırışıklık');
+        if (r.wind >= 4 && r.wind < 20 && !(r.gust >= 45)) add(0.3, 'Hafif rüzgar, suda kırışıklık');
         else if (r.wind >= 25) { seaNeg = -r1(Math.min(1.5, (r.wind - 25) * 0.15)); add(seaNeg, 'Rüzgar sert'); }
         if (r.wind >= 40) danger = true;
       }
@@ -277,25 +283,31 @@ export function scoreRow(r, i, hours, suns, type, lat, lng, spanMin = 60, shore 
 
     // 5) Yağış ve fırtına
     if (r.code != null && r.code >= 95) { add(-2.5, 'Şimşek/fırtına riski'); danger = true; }
-    else if (r.precip != null && r.precip >= 5) add(-1, 'Kuvvetli yağış');
+    else if (r.precip != null && r.precip > 3) add(-r1(clamp((r.precip - 3) / 3, 0, 1)), r.precip >= 5 ? 'Kuvvetli yağış' : 'Yağış kuvvetleniyor');
     let flood = 0;
     if (type === 'river') {
       // Dere yağışı günlerce taşır: son 24 saat tam, önceki iki gün yarım sayılır
       flood = sum(hours.slice(Math.max(0, i - 23), i + 1).map(h => h.precip)) + 0.5 * sum(hours.slice(Math.max(0, i - 71), Math.max(0, i - 23)).map(h => h.precip));
       if (flood >= 40) { add(-2.5, 'Çok yağış: sel / ani kabarma riski, dere kenarından uzak durun'); danger = true; }
-      else if (flood >= 15) add(-1.2, 'Son günlerde çok yağış: dere kabarık/bulanık');
-      else if (flood >= 8) add(-0.5, 'Yağış sonrası su biraz bulanık');
+      else {
+        const v = r1(curve([[6, 0], [10, -0.5], [20, -1.3], [40, -2.2]], flood)); // basamak yok
+        if (v) add(v, flood >= 15 ? 'Son günlerde çok yağış: dere kabarık/bulanık' : 'Yağış sonrası su biraz bulanık');
+      }
     }
-    if (type !== 'sea' && !(r.code >= 95) && r.precip != null && r.precip >= 0.2 && r.precip < 2 && flood < 8) add(0.4, 'Hafif yağmur');
+    if (type !== 'sea' && !(r.code >= 95) && r.precip != null && r.precip >= 0.2 && r.precip < 3 && flood < 8) add(r1(0.4 * clamp(3 - r.precip, 0, 1)), 'Hafif yağmur');
 
     // 6) Basınç (zayıf kanıt, düşük ağırlık)
-    const p3 = hours[i - 3]?.pressure, p24 = hours[i - 24]?.pressure;
-    if (r.pressure != null && p24 != null && r.pressure - p24 >= 6) { if (!cooled) add(-0.6, 'Soğuk cephe sonrası basınç yükseldi'); } // cephe bir kez sayılır
-    else if (r.pressure != null && p3 != null) {
-      const d = r.pressure - p3;
-      if (d <= -1 && d >= -2.5) add(0.4, 'Basınç yavaş düşüyor'); // -1: günlük doğal basınç dalgası (±0.5 hPa) sayılmasın
-      else if (d < -2.5) add(-0.3, 'Basınç hızlı düşüyor');
-      else if (d >= 2) add(-0.4, 'Basınç hızlı yükseliyor');
+    // 15 dakikalık dilimde de tam 3 / 24 saat öncesiyle karşılaştır (14.45 → 11.45)
+    const fr = clamp((r.date - hours[i].date) / 3600e3, 0, 1);
+    const pAgo = n => { const a = hours[i - n]?.pressure, b = hours[i - n + 1]?.pressure; return a == null ? null : b == null ? a : a + (b - a) * fr; };
+    const p3 = pAgo(3), p24 = pAgo(24);
+    if (r.pressure != null) {
+      const front = p24 == null ? 0 : clamp((r.pressure - p24 - 4.5) / 3, 0, 1);
+      if (front && !cooled) add(-r1(0.6 * front), 'Soğuk cephe sonrası basınç yükseldi'); // cephe bir kez sayılır
+      if (p3 != null) {
+        const v = r1(curve(PRESSURE_3H, r.pressure - p3) * (1 - front));
+        if (v) add(v, v > 0 ? 'Basınç yavaş düşüyor' : r.pressure < p3 ? 'Basınç hızlı düşüyor' : v <= -0.3 ? 'Basınç hızlı yükseliyor' : 'Basınç yükseliyor');
+      }
     }
 
     // 7) Ay (zayıf kanıt, düşük ağırlık)
@@ -309,7 +321,7 @@ export function scoreRow(r, i, hours, suns, type, lat, lng, spanMin = 60, shore 
     const cap = v => r1(Math.max(0, Math.min(danger ? 2.9 : 10, v)));
     const score = cap(s);
     const air24 = avg(hours.slice(Math.max(0, i - 23), i + 1).map(h => h.temp));
-    const w = windScore(r, i, hours, type, lat, lng, shore, { dT: wt != null && air24 != null ? air24 - wt : null, cooled });
+    const w = windScore(r, i, hours, type, lat, lng, shore, { dT: wt != null && air24 != null ? air24 - wt : null, wt, cooled });
     // Birleşik puan: balık puanı + sadece rüzgar yönü/bölge etkisi
     // Yön/bölge cezası (ör. sert lodos) deniz durumu cezasıyla birlikte: aynı fırtına üçüncü kez tam sayılmaz
     const dirAdj = w.dir < 0 && seaNeg < 0 ? joinNeg(seaNeg, w.dir) - seaNeg : w.dir;
@@ -349,13 +361,13 @@ export function windScore(r, i, hours, type, lat, lng, shore = null, opts = {}) 
   const dirNotes = [];
   const w = r.wind;
   const calm = type === 'sea' ? 5 : 4; // balık puanıyla aynı eşik
-  if (w < calm) { s = 5.5; notes.push('Durgun, su ayna gibi'); }
-  else if (w < 20) { s = 7.5; notes.push('Hafif-orta, ideal'); }
-  else if (w < 30) { s = 5; notes.push('Orta-sert'); }
-  else if (w < 40) { s = type === 'sea' ? 3 : 2.5; notes.push('Sert, atış zor'); }
-  else { s = 1; notes.push('Çok sert, tehlikeli'); }
-  if (r.gust != null && r.gust >= 60) { s -= 1.5; notes.push(`Hamle ${Math.round(r.gust)} km/s`); }
-  else if (r.gust != null && r.gust - w >= 25) { s -= 0.5; notes.push('Hamleli (ani esintiler)'); }
+  s = curve(type === 'sea' ? WIND_SPEED.sea : WIND_SPEED.fresh, w); // basamak yok: 19 ile 20 km/s arasında puan atlamaz
+  notes.push(w < calm ? 'Durgun, su ayna gibi' : w < 20 ? (r.gust >= 40 ? 'Hafif-orta' : 'Hafif-orta, ideal') : w < 30 ? 'Orta-sert' : w < 40 ? 'Sert, atış zor' : 'Çok sert, tehlikeli');
+  // Ortalama rüzgar hafif olsa da sert hamle atışı bozar (30 km/s'te başlar, 60'ta tam)
+  if (r.gust != null && r.gust - w >= 10) {
+    const g = r1(curve([[30, 0], [45, 1.2], [60, 2.5]], r.gust));
+    if (g) { s -= g; notes.push(r.gust >= 40 ? `Sert hamleli (${Math.round(r.gust)} km/s)` : 'Hamleli (ani esintiler)'); }
+  }
   if (type === 'sea' && r.wave != null) {
     if (r.wave >= 0.2 && r.wave < 0.8) s += 0.5;
     else if (r.wave >= 1.5) { s -= 1; notes.push('Dalga yüksek'); }
@@ -375,15 +387,19 @@ export function windScore(r, i, hours, type, lat, lng, shore = null, opts = {}) 
   // Göl/dere: rüzgarın yönü değil, havanın sudan gerçekten soğuk/ılık olması önemli
   const dT = opts.dT;
   if (type !== 'sea' && w >= 8 && dT != null) {
-    if (dT <= -3 && isNorthCold(r.windDir)) addDir(opts.cooled ? -0.3 : -1, 'Soğuk rüzgar suyu soğutur');
-    else if (dT >= 2 && w < 30 && isSouthWarm(r.windDir)) addDir(0.7, 'Ilık rüzgar suyu ısıtır');
+    // Yalnız su zaten ılık/sıcak değilken: 28 °C'lik gölü ısıtan rüzgar iyi, serinleten rüzgar kötü değildir
+    const cool = opts.wt == null ? 1 : clamp((24 - opts.wt) / 4, 0, 1);
+    const cold = r1((opts.cooled ? 0.3 : 1) * clamp((-dT - 2) / 2, 0, 1) * cool), warm = r1(0.7 * clamp(dT - 1, 0, 1) * cool);
+    if (cold && isNorthCold(r.windDir)) addDir(-cold, 'Soğuk rüzgar suyu soğutur');
+    else if (warm && w < 30 && isSouthWarm(r.windDir)) addDir(warm, 'Ilık rüzgar suyu ısıtır');
   }
   const rel = windRelation(r.windDir, shore);
   // Lodos cezası verildiyse kıyı yönü ayrıca sayılmaz (kuytu kıyı, rüzgar alan kıyıdan kötü çıkmasın)
   if (!lodos) {
     // Yem ve balığı kıyıya taşıyan, belirgin ve sürekli rüzgardır; hafif esinti değil
-    if (rel === 'onshore' && w >= 15 && w < 30) addDir(0.4, 'Rüzgar sudan kıyınıza esiyor: yem ve balık kıyıya gelir');
-    else if (rel === 'onshore' && w >= 30) addDir(type === 'sea' ? -0.5 : -0.3, 'Sert rüzgar tam kıyınıza vuruyor: dalga ve köpük, dikkat');
+    const on = rel === 'onshore' ? r1(curve([[12, 0], [16, 0.4], [24, 0.4], [32, type === 'sea' ? -0.5 : -0.3]], w)) : 0;
+    if (on > 0) addDir(on, 'Rüzgar sudan kıyınıza esiyor: yem ve balık kıyıya gelir');
+    else if (on < 0) addDir(on, 'Sert rüzgar tam kıyınıza vuruyor: dalga ve köpük, dikkat');
     else if (rel === 'offshore' && w >= 8) addDir(-0.4, 'Rüzgar arkanızdan (karadan) esiyor: yem açığa gider, kıyı suyu durgun');
   }
   if (type !== 'sea' && w >= 15 && w < 30 && rel === 'onshore') {
