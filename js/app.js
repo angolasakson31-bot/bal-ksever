@@ -1682,13 +1682,13 @@ function renderMore() {
   const TABS = [['settings', '⚙️ Ayarlar'], ['fish', '🐟 Balıklar'], ['knots', '🪢 Düğümler'], ['rigs', '🎣 Takımlar'], ['list', '🎒 Liste']];
   const body = {
     fish: () => `    <div class="card"><h3>🐟 Balık rehberi</h3>
-      ${SPECIES.filter(s => s.name !== 'Diğer').map((s, i, L) => `${i === 0 ? '<h4>🌊 Deniz (Marmara)</h4>' : s.fresh && !L[i - 1].fresh ? '<h4>🏞️ Göl, baraj ve dere</h4><p class="muted">Tatlı suda asgari boy ve av yasağı ile bölgesine göre değişir; il tarım ve orman müdürlüğünün tebliğine bakın.</p>' : ''}<details class="species-card card">
+      ${SPECIES.filter(s => s.name !== 'Diğer').map((s, i, L) => `${i === 0 ? '<h4>🌊 Deniz (Marmara)</h4>' : s.fresh && !L[i - 1].fresh ? '<h4>🏞️ Göl, baraj ve dere</h4><p class="muted"><b>Sazan, yayın, kızılkanat ve göldeki tatlısu kefali av yasağı ile göre değişir:</b> Akdeniz–Ege illerinde 1 Mart – 31 Mayıs; Marmara, Batı Karadeniz ve İç Anadolu’nun çoğunda 15 Mart – 15 Haziran; Orta–Doğu Karadeniz ve Güneydoğu’da 15 Nisan – 15 Temmuz; Van, Kars, Erzurum çevresinde 15 Mayıs – 15 Ağustos. Uygulama Marmara tarihini kullanır.</p>' : ''}<details class="species-card card">
         <summary>${s.emoji} ${esc(s.name)} ${s.minSize ? `<span class="min-size">min ${s.minSize} cm</span>` : ''}</summary>
         <dl><dt>Sezon</dt><dd>${esc(s.season)}</dd><dt>Nerede</dt><dd>${esc(s.where)}</dd>
         <dt>Yem</dt><dd>${esc(s.bait)}</dd><dt>Yöntem</dt><dd>${esc(s.method)}</dd>
         ${s.tip ? `<dt>İpucu</dt><dd>${esc(s.tip)}</dd>` : ''}</dl></details>`).join('')}
-      <p class="muted">Asgari boylar amatör balıkçılık mevzuatına göre yaklaşık değerlerdir ve değişebilir.
-      Amatör balıkçılıkta kişi başı günlük toplam av sınırı vardır. Güncel kurallar için Tarım ve Orman Bakanlığı'nın amatör avcılık tebliğini kontrol edin.</p>
+      <p class="muted">Asgari boylar 6/2 numaralı amatör avcılık tebliğinden (2024/21, Eylül 2026 değişikliğiyle). Kurallar değişebilir; bazı göl ve kıyılarda ayrıca yer yasağı vardır.
+      Çoğu türde kişi başı en fazla 5 kg; sazan ve turnada 5, sudakta 10, doğal alabalıkta 3, yayında 1 adet alıkonulabilir.</p>
     </div>
 
 `,
