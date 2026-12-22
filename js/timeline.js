@@ -1,11 +1,11 @@
 // Dakika hassasiyetinde tahmin: herhangi bir an için (15 dk'ya yuvarlanır) hava + balık skoru.
-// Önce Open-Meteo'nun 15 dakikalık verisi kullanılır; yoksa iki saatlik değer arasında ara değer hesaplanır.
+// Anlık değerlerde (sıcaklık, rüzgar…) iki saat arasında ara değer; saatlik toplam/en yüksek değerlerde o saatin değeri.
 import { scoreRow } from './fishscore.js';
 
 const Q = 15 * 60000;
 export const roundQ = d => new Date(Math.floor(new Date(d).getTime() / Q) * Q);
 
-const NUM = ['temp', 'feels', 'humidity', 'visibility', 'uv', 'wind', 'gust', 'pressure', 'cloud', 'rainProb',
+const NUM = ['temp', 'feels', 'humidity', 'visibility', 'uv', 'wind', 'pressure', 'cloud',
   'wave', 'swell', 'wavePeriod', 'sst', 'current'];
 const lerpAngle = (a, b, f) => {
   if (a == null) return b;
@@ -30,9 +30,8 @@ export function rowAt(a, date) {
   v.windDir = lerpAngle(h0.windDir, h1.windDir, f);
   v.waveDir = lerpAngle(h0.waveDir, h1.waveDir, f);
   v.currentDir = lerpAngle(h0.currentDir, h1.currentDir, f);
-  v.code = f < 0.5 ? h0.code : h1.code;
-  if (Math.max(h0.code ?? 0, h1.code ?? 0) >= 95) v.code = Math.max(h0.code ?? 0, h1.code ?? 0); // şimşek dilimde kaçmasın
-  v.precip = h1.precip ?? h0.precip; // mm/saat (bu saatin toplamı)
+  // Bu dört değer h0..h1 aralığının tamamını anlatır (bkz. weather.js normalize)
+  for (const k of ['code', 'precip', 'rainProb', 'gust']) v[k] = h0[k];
   const sun = a.cond.suns.find(s => s.rise.toDateString() === v.date.toDateString());
   v.isDay = sun ? +(v.date >= sun.rise && v.date < sun.set) : h0.isDay;
   const q = a.cond.m15?.get(t);

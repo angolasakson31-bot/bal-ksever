@@ -13,7 +13,7 @@ export const SPECIES_MODEL = [
   { name: 'İstavrit', water: ['sea'], best: [9, 10, 11, 12, 1, 2], ok: [3, 4, 5, 6, 7, 8], temp: [9, 12, 22, 27], light: ['twilight', 'night'], waves: null,
     bait: 'çapari, tavuk veya karides', method: 'çapari (ışıklı iskele altı)' },
   { name: 'Lüfer', water: ['sea'], best: [9, 10, 11, 12], ok: [1, 8], temp: [11, 14, 22, 26], light: ['twilight', 'day'], waves: 'likes',
-    bait: 'rapala, kaşık veya canlı istavrit', method: 'spin / sırtı (20 cm altı yasak)' },
+    bait: 'rapala, kaşık veya canlı istavrit', method: 'spin / sırtı (18 cm altı yasak)' },
   { name: 'Palamut', water: ['sea'], best: [9, 10, 11], ok: [8, 12], temp: [13, 15, 22, 26], light: ['day', 'twilight'], waves: null,
     bait: 'kaşık veya rapala', method: 'uzak atış spin' },
   { name: 'Çipura', water: ['sea'], best: [6, 7, 8, 9, 10, 11], ok: [5, 12], temp: [12, 16, 26, 29], light: ['day', 'twilight'], waves: 'calm',
@@ -31,21 +31,40 @@ export const SPECIES_MODEL = [
   { name: 'Mezgit', water: ['sea'], best: [12, 1, 2, 3], ok: [11, 4], temp: [6, 8, 14, 18], light: ['night', 'twilight', 'day'], waves: null,
     bait: 'karides veya kurt', method: 'dip takımı (derin su)' },
   // ——— Tatlı su ———
-  { name: 'Sazan', water: ['lake', 'river'], best: [5, 6, 7, 8, 9], ok: [4, 10], temp: [8, 15, 26, 30], light: ['twilight', 'night'], waves: null,
+  { name: 'Sazan', water: ['lake', 'river'], best: [5, 6, 7, 8, 9], ok: [4, 10], temp: [8, 15, 26, 30], light: ['twilight', 'night', 'day'], waves: null,
     bait: 'mısır, hamur veya boilie', method: 'dip takımı (method feeder)' },
   { name: 'Kızılkanat', water: ['lake', 'river'], best: [4, 5, 6, 9, 10], ok: [3, 7, 8, 11], temp: [8, 14, 24, 28], light: ['day', 'twilight'], waves: null,
     bait: 'ekmek, kurtçuk veya mısır', method: 'şamandıra' },
   { name: 'Tatlısu kefali', water: ['river', 'lake'], best: [4, 5, 6, 9, 10], ok: [3, 7, 8, 11], temp: [6, 12, 22, 27], light: ['day', 'twilight'], waves: null,
     bait: 'ekmek, kurtçuk veya küçük kaşık', method: 'şamandıra / hafif spin' },
   { name: 'Yayın', water: ['lake', 'river'], best: [6, 7, 8, 9], ok: [5, 10], temp: [14, 20, 28, 31], light: ['night', 'twilight'], waves: null,
-    bait: 'canlı yem, solucan veya tavuk ciğeri', method: 'kalın dip takımı (gece)' },
+    bait: 'solucan veya tavuk ciğeri', method: 'kalın dip takımı (gece)' },
   { name: 'Alabalık', water: ['river', 'lake'], best: [3, 4, 5, 10, 11], ok: [6, 9], temp: [4, 8, 16, 20], light: ['twilight', 'day'], waves: null,
     bait: 'kaşık, solucan veya sinek', method: 'hafif spin / sinek (akıntılı, serin su)' },
   { name: 'Turna', water: ['lake', 'river'], best: [9, 10, 11, 12], ok: [1, 2, 6, 7, 8], temp: [4, 10, 20, 25], light: ['day', 'twilight'], waves: null,
     bait: 'kaşık, rapala veya silikon', method: 'spin (sazlık kenarları)' },
   { name: 'Sudak / tatlısu levreği', water: ['lake', 'river'], best: [9, 10, 11, 12, 1], ok: [2, 6, 7, 8], temp: [5, 10, 22, 27], light: ['twilight', 'night'], waves: null,
-    bait: 'silikon veya canlı yem', method: 'dipten yavaş spin' },
+    bait: 'silikon veya maket balık', method: 'dipten yavaş spin' },
 ];
+
+// Amatör av yasağı dönemleri [ay, gün] başlangıç–bitiş (6/2 tebliği dönemi; bazı illerde tarih farklı olabilir).
+const BANS = { Turna: [[12, 15], [3, 31]], Sudak: [[3, 15], [4, 30]], 'Tatlısu levreği': [[3, 15], [4, 30]], Sazan: [[3, 15], [6, 15]], 'Yayın': [[3, 15], [6, 15]], 'Alabalık': [[10, 1], [2, 29]] };
+const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+// Yasaktaysa "15 Aralık – 31 Mart" gibi metin, değilse null
+export function banText(name, date) {
+  const b = BANS[(name || '').split(' / ')[0].trim()];
+  if (!b) return null;
+  const n = (date.getMonth() + 1) * 100 + date.getDate(), from = b[0][0] * 100 + b[0][1], to = b[1][0] * 100 + b[1][1];
+  const inside = from <= to ? n >= from && n <= to : n >= from || n <= to;
+  if (!inside) return null;
+  return b[1][0] === 2 ? `${b[0][0] === 10 ? 'Ekim' : AYLAR[b[0][0] - 1]} – Şubat sonu` : `${b[0][1]} ${AYLAR[b[0][0] - 1]} – ${b[1][1]} ${AYLAR[b[1][0] - 1]}`;
+}
+// Önerilebilecek türler: yasakta olanlar hiç, sezonu dışındakiler yalnız başka tür yoksa önerilir
+export const allowedSpecies = (r, type) => {
+  const l = speciesScores(r, type).filter(s => !s.ban);
+  const on = l.filter(s => !s.notes.includes('sezon dışı'));
+  return on.length ? on : l.slice(0, 1);
+};
 
 // Bir saat için tür skorları (genel skor + türe özel düzeltmeler)
 export function speciesScores(r, type) {
@@ -73,6 +92,8 @@ export function speciesScores(r, type) {
     }
     // Artılar tavana yaklaştıkça küçülür: iyi günde bütün türler 10'da toplanmasın
     const raw = r.score + (adj > 0 ? adj * (10 - r.score) / 6 : adj);
+    const ban = banText(sp.name, r.date);
+    if (ban) return { ...sp, ban, raw: raw - 100, score: 0, notes: [`⛔ av yasağı (${ban})`] };
     return { ...sp, raw, score: Math.round(Math.max(0, Math.min(r.danger ? 2.9 : 10, raw)) * 10) / 10, notes };
   }).sort((a, b) => b.raw - a.raw);
 }
@@ -99,7 +120,7 @@ export function adviceText({ dayRows, sel, type, place, val = r => r.score }) {
   if (!win) return dayRows.length ? ['⚠️ <b>Bugün kalan saatlerin hepsinde tehlikeli şartlar var</b> (sert rüzgar, yüksek dalga, fırtına ya da sel riski). Başka bir gün seçin.'] : [];
   const out = [];
   const peak = win.peak;
-  const sp = speciesScores(peak, type).slice(0, 2);
+  const sp = allowedSpecies(peak, type).slice(0, 2);
   out.push(`🕐 En iyi zaman <b>${hm(win.from)}–${hm(win.to)}</b> arası (skor ${win.score.toFixed(1)}).`);
   if (sp.length) {
     out.push(`🐟 O saatlerde en olası türler: <b>${sp.map(s => s.name).join(' ve ')}</b>. ` +
@@ -108,9 +129,13 @@ export function adviceText({ dayRows, sel, type, place, val = r => r.score }) {
   if (peak.windDir != null && peak.wind >= 5) {
     const w = `${windName(peak.windDir, true)} (${Math.round(peak.wind)} km/s)`;
     if (type === 'sea') {
-      out.push(`💨 O saatlerde rüzgar ${w}. Uzak atış için rüzgarı arkanıza alın. Levrek ve karagöz için rüzgarın vurduğu, köpüklü kıyı daha verimli olur.`);
+      out.push(peak.wind >= 25 ? `💨 O saatlerde rüzgar sert: ${w}. Kuytu kıyı seçin; dalganın vurduğu kayalık ve mendirekten uzak durun.`
+        : peak.wind >= 12 ? `💨 O saatlerde rüzgar ${w}. Levrek ve karagöz için rüzgarın vurduğu, hafif köpüklü kıyı daha verimli olur; uzak atış gerekiyorsa rüzgarı arkanıza alın.`
+          : `💨 O saatlerde rüzgar hafif: ${w}. Atış rahat; kıyı seçimini rüzgara göre yapmanıza gerek yok.`);
     } else {
-      out.push(`💨 O saatlerde rüzgar ${w}. Rüzgarın vurduğu kıyıya yem ve küçük balık toplanır; yırtıcılar oraya gelir.`);
+      out.push(peak.wind >= 25 ? `💨 O saatlerde rüzgar sert: ${w}. Kuytu kıyı seçin.`
+        : peak.wind >= 12 && type === 'lake' ? `💨 O saatlerde rüzgar ${w}. Rüzgarın vurduğu kıyıya yem ve küçük balık toplanır; yırtıcılar oraya gelir.`
+          : `💨 O saatlerde rüzgar ${peak.wind >= 12 ? 'orta' : 'hafif'}: ${w}. ${type === 'river' ? 'Derede rüzgardan çok akıntı önemlidir: taş arkaları ve sakin cepleri deneyin.' : 'Kıyı seçimini rüzgara göre yapmanıza gerek yok.'}`);
     }
   } else out.push('💨 Rüzgar çok hafif; su durgun ve berrak olacağı için ince misina ve doğal renkli yemler kullanın.');
   if (peak.waterTemp != null) {

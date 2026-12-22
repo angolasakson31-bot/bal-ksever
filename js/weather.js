@@ -350,6 +350,9 @@ function normalize(f, m, q) {
   const mi = new Map();
   if (m?.hourly?.time) m.hourly.time.forEach((t, i) => mi.set(localDate(t, moff).getTime(), i));
   const pick = (arr, i) => (arr && i != null ? arr[i] ?? null : null);
+  // Yağış, yağış ihtimali, hamle ve hava kodu Open-Meteo'da "önceki saatin" değeridir: [T] = T−1..T arası.
+  // Bizde T satırı T..T+1 dilimini anlatır → bir sonraki değer okunur (dizinin sonunda eldeki).
+  const next = (arr, i) => pick(arr, i + 1) ?? pick(arr, i);
   const hours = h.time.map((t, i) => {
     const date = localDate(t, off);
     const j = mi.get(date.getTime());
@@ -362,12 +365,12 @@ function normalize(f, m, q) {
       uv: pick(h.uv_index, i),
       wind: h.wind_speed_10m[i],
       windDir: h.wind_direction_10m[i],
-      gust: h.wind_gusts_10m[i],
+      gust: next(h.wind_gusts_10m, i),
       pressure: h.pressure_msl[i],
-      precip: pick(h.precipitation, i),
-      rainProb: pick(h.precipitation_probability, i),
+      precip: next(h.precipitation, i),
+      rainProb: next(h.precipitation_probability, i),
       cloud: pick(h.cloud_cover, i),
-      code: pick(h.weather_code, i),
+      code: next(h.weather_code, i),
       isDay: pick(h.is_day, i),
       wave: pick(m?.hourly?.wave_height, j),
       waveDir: pick(m?.hourly?.wave_direction, j),

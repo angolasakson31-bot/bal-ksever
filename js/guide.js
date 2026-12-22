@@ -127,7 +127,7 @@ export const RIGS = {
       how: ['Atın, jig dibe değene kadar sayın (derinliği öğrenirsiniz).', 'Makineyi 2–3 hızlı tur sarıp durun; jig dibe düşerken vurur.', 'Hep dipte kalın; vuruş "tık" diye hissedilir.', 'Akşam ve gece daha verimli.'] },
     { name: 'Yayın: kalın dip takımı', fish: 'Yayın balığı',
       parts: [{ t: 'line', label: 'ana misina 0.50–0.60 mm veya PE 3–5' }, { t: 'lead', label: 'kayar kurşun 80–150 g' }, { t: 'bead', label: 'boncuk (düğümü korur)' }, { t: 'swivel', label: 'sağlam fırdöndü' }, { t: 'line', h: 34, cls: 'g-tag', label: 'köstek 0.60–0.80 mm, ~50 cm' }, { t: 'hook', label: 'iğne 2/0–6/0' }],
-      specs: ['Kamış: 3 m güçlü, 100–300 g', 'Makine: 6000–8000, sağlam fren', 'Ana ip: 0,50–0,60 mm veya PE 3–5', 'Köstek: 0,60–0,80 mm', 'Yem: solucan demeti, canlı yem, tavuk ciğeri'],
+      specs: ['Kamış: 3 m güçlü, 100–300 g', 'Makine: 6000–8000, sağlam fren', 'Ana ip: 0,50–0,60 mm veya PE 3–5', 'Köstek: 0,60–0,80 mm', 'Yem: solucan demeti, ölü balık parçası, tavuk ciğeri (iç suda canlı balık yem olarak yasak)'],
       how: ['Kayar kurşun sayesinde balık ağırlığı hissetmeden yemi alır.', 'Derin çukurlar ve batık ağaç kenarları iyi yerlerdir.', 'Gece ve sıcak havada aktiftir.', 'Freni ayarlı tutun; ilk kaçışı çok güçlüdür.'] },
     { name: 'Alabalık: hafif spin (dere)', fish: 'Alabalık',
       parts: [{ t: 'line', label: 'misina 0.16–0.20 mm (veya PE 0.4)' }, { t: 'swivel', label: 'küçük klips' }, { t: 'lure', label: 'dönen kaşık 2–6 g / küçük rapala 5–7 cm' }],

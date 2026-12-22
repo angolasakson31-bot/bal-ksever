@@ -2,7 +2,7 @@ import * as db from './db.js';
 import { SPECIES, BAITS, METHODS, CHECKLIST, findSpecies } from './data.js';
 import { getConditions, windName, arrow, weatherText, weatherIcon, weatherWord, TTL, detectShore, detectWater, cachedWater, forgetWater, rememberWater, prefetchConditions, condKey, netStatus, getAirDaily, prefetchAirDaily, getRainEns, applyRainEns } from './weather.js';
 import { scoreHours, windRelation, hourAt, moonPhase, solunar, scoreClass, scoreColor, scoreLabel, scoreShort, WATER_TYPES, LAKE_SIZES, lakeSizeFor, waterModel } from './fishscore.js';
-import { speciesScores, adviceText, moonTimes } from './species-model.js';
+import { speciesScores, allowedSpecies, banText, adviceText, moonTimes } from './species-model.js';
 import { rowAt, slots, tripSummary, roundQ } from './timeline.js';
 import { renderKnots, renderRigs } from './guide.js';
 import * as grp from './group.js';
@@ -349,8 +349,11 @@ function checkSize() {
   const sp = findSpecies($('#catch-species').value);
   const len = parseFloat($('#catch-length').value);
   const w = $('#catch-size-warning');
+  const d = new Date($('#catch-date').value);
+  const ban = sp && !Number.isNaN(d.getTime()) ? banText(sp.name, d) : null;
+  if (ban) { w.textContent = `⛔ ${sp.name} için av yasağı dönemi (${ban}). Yakaladıysanız suya geri salın. Tarih ile göre değişebilir.`; w.hidden = false; return; }
   if (sp?.minSize && len && len < sp.minSize) {
-    w.textContent = `⚠️ ${sp.name} için asgari boy ${sp.minSize} cm. Bu balığı denize geri salmalısınız.`;
+    w.textContent = `⚠️ ${sp.name} için asgari boy ${sp.minSize} cm. Bu balığı suya geri salmalısınız.`;
     w.hidden = false;
   } else if (sp?.minSize) {
     w.textContent = `Asgari boy: ${sp.minSize} cm`; w.hidden = false;
@@ -1052,7 +1055,7 @@ function onCarouselScroll() {
 
 function spotCard(x, i, total, no = `${i + 1}<small>/${total}</small>`) {
   const { a, r } = x;
-  const sp = speciesScores(r, a.type).slice(0, 3).map(s => s.name).join(', ');
+  const sp = allowedSpecies(r, a.type).slice(0, 3).map(s => s.name).join(', ');
   return `<button class="rank-item" data-key="${esc(a.place.key)}">${windBadge(r)}
     <span class="rank-top">
       <span class="rank-no">${no}</span>${catchBadge(a.place)}
@@ -1136,7 +1139,7 @@ function tripCard(x, i, total, no = `${i + 1}<small>/${total}</small>`) {
   const { a, trip: t } = x;
   const b = x.show;
   const val = modeVal;
-  const sp = speciesScores(b, a.type).slice(0, 3).map(s => s.name).join(', ');
+  const sp = allowedSpecies(b, a.type).slice(0, 3).map(s => s.name).join(', ');
   return `<button class="rank-item" data-key="${esc(a.place.key)}">${windBadge({ ...b, windScore: t.avgWind })}
     <span class="rank-top">
       <span class="rank-no">${no}</span>${catchBadge(a.place)}
@@ -1214,7 +1217,11 @@ function onChartMove(e) {
 function dayInfo(rows, date) {
   const dr = rows.filter(r => r.date.toDateString() === date.toDateString());
   const daytime = dr.filter(r => r.isDay !== 0);
-  const code = Math.max(...(daytime.length ? daytime : dr).map(r => r.code ?? 0));
+  // Yağış/fırtına varsa en şiddetlisi; yoksa günün en sık görülen havası (tek bulutlu saat günü "kapalı" yapmasın)
+  const codes = (daytime.length ? daytime : dr).map(r => r.code ?? 0);
+  const top = Math.max(...codes);
+  const freq = c => codes.filter(x => x === c).length;
+  const code = top >= 51 ? top : codes.reduce((b, c) => (freq(c) > freq(b) ? c : b), codes[0] ?? 0);
   return {
     icon: weatherIcon(code, 1),
     max: Math.max(...dr.map(r => r.temp)), min: Math.min(...dr.map(r => r.temp)),
@@ -1410,9 +1417,9 @@ function renderDetail() {
       <div class="hbars species-bars">${species.map(s => `<div class="hbar">
         <span class="name">${esc(s.name)}</span>
         <span class="track"><span class="fill" style="display:block;width:${s.score * 10}%"></span></span>
-        <span class="val">${fmt(s.score, 1)}</span>
+        <span class="val">${s.ban ? '⛔' : fmt(s.score, 1)}</span>
         <span class="sp-note">${esc(s.notes.join(' · '))}</span></div>`).join('')}</div>
-      <p class="chart-note">Tür puanı: genel skor + sezon + o türün sevdiği su sıcaklığı + aktif olduğu saat${type === 'sea' ? ' + dalga tercihi' : ''}.</p>
+      <p class="chart-note">Tür puanı: genel skor + sezon + o türün sevdiği su sıcaklığı + aktif olduğu saat${type === 'sea' ? ' + dalga tercihi' : '. ⛔: av yasağı dönemi, önerilmez (tarihler ile göre değişebilir)'}.</p>
     </div>
 
 `,
@@ -2138,6 +2145,7 @@ function bindEvents() {
   $('#catch-delete').addEventListener('click', deleteCatch);
   $('#catch-species').addEventListener('input', checkSize);
   $('#catch-length').addEventListener('input', checkSize);
+  $('#catch-date').addEventListener('change', checkSize);
   // Fotoğraf ekle (birden çok seçilebilir), kaldır, büyüt
   $('#catch-photos').addEventListener('change', async e => {
     if (e.target.id !== 'catch-photo') return;
