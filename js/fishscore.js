@@ -101,8 +101,8 @@ export const LAKE_SIZES = {
 };
 // Bilinen göller (derinlik ve büyüklüğe göre)
 const KNOWN_LAKES = [
-  ['large', ['sapanca', 'iznik', 'omerli', 'egirdir', 'hazar']],
-  ['medium', ['terkos', 'durusu', 'buyukcekmece', 'kucukcekmece', 'alibey', 'sazlidere', 'elmali', 'darlik', 'uluabat', 'manyas', 'kusgolu', 'beysehir', 'aksehir', 'poyrazgolu', 'efteni', 'yenicaga', 'abant', 'mogan', 'eymir', 'cubuk', 'gokcekaya', 'cildir', 'karamik', 'akgol']],
+  ['large', ['sapanca', 'iznik', 'omerli', 'hazar', 'van']],
+  ['medium', ['egirdir', 'terkos', 'durusu', 'buyukcekmece', 'kucukcekmece', 'alibey', 'sazlidere', 'elmali', 'darlik', 'uluabat', 'manyas', 'kusgolu', 'beysehir', 'aksehir', 'poyrazgolu', 'efteni', 'yenicaga', 'abant', 'mogan', 'eymir', 'cubuk', 'gokcekaya', 'cildir', 'karamik', 'akgol']],
 ];
 const norm = s => (s || '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[^a-z]/g, '');
 // Hangi büyüklük? Elle seçildiyse o, sonra bilinen göller, sonra haritadan ölçülen alan, yoksa orta.

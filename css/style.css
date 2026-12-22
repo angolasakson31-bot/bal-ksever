@@ -186,7 +186,7 @@ dialog h2 { margin: 0 0 6px; font-size: 1.2rem; }
 .score-ring small { font-size: .65rem; font-weight: 500; color: var(--muted); }
 .score-text { flex: 1; }
 .score-text strong { font-size: 1.05rem; }
-.score-text ul { margin: 6px 0 0; padding-left: 18px; font-size: .85rem; color: var(--text-2); }
+.score-text ul { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: .85rem; color: var(--text-2); }
 .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .metric { background: var(--surface-2); border-radius: 12px; padding: 10px; }
 .metric .label { font-size: .75rem; color: var(--text-2); }
