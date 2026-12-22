@@ -39,25 +39,30 @@ export const SPECIES_MODEL = [
     bait: 'ekmek, kurtçuk veya küçük kaşık', method: 'şamandıra / hafif spin' },
   { name: 'Yayın', water: ['lake', 'river'], best: [6, 7, 8, 9], ok: [5, 10], temp: [14, 20, 28, 31], light: ['night', 'twilight'], waves: null,
     bait: 'solucan veya tavuk ciğeri', method: 'kalın dip takımı (gece)' },
-  { name: 'Alabalık', water: ['river', 'lake'], best: [3, 4, 5, 10, 11], ok: [6, 9], temp: [4, 8, 16, 20], light: ['twilight', 'day'], waves: null,
-    bait: 'kaşık, solucan veya sinek', method: 'hafif spin / sinek (akıntılı, serin su)' },
+  { name: 'Alabalık', water: ['river', 'lake'], best: [3, 4, 5], ok: [6, 9, 10, 11], temp: [4, 8, 16, 20], light: ['twilight', 'day'], waves: null,
+    bait: 'kaşık, küçük rapala veya yapay sinek', method: 'hafif spin / sinek (akıntılı, serin su)' },
   { name: 'Turna', water: ['lake', 'river'], best: [9, 10, 11, 12], ok: [1, 2, 6, 7, 8], temp: [4, 10, 20, 25], light: ['day', 'twilight'], waves: null,
     bait: 'kaşık, rapala veya silikon', method: 'spin (sazlık kenarları)' },
   { name: 'Sudak / tatlısu levreği', water: ['lake', 'river'], best: [9, 10, 11, 12, 1], ok: [2, 6, 7, 8], temp: [5, 10, 22, 27], light: ['twilight', 'night'], waves: null,
     bait: 'silikon veya maket balık', method: 'dipten yavaş spin' },
 ];
 
-// Amatör av yasağı dönemleri [ay, gün] başlangıç–bitiş (6/2 tebliği dönemi; bazı illerde tarih farklı olabilir).
-const BANS = { Turna: [[12, 15], [3, 31]], Sudak: [[3, 15], [4, 30]], 'Tatlısu levreği': [[3, 15], [4, 30]], Sazan: [[3, 15], [6, 15]], 'Yayın': [[3, 15], [6, 15]], 'Alabalık': [[10, 1], [2, 29]] };
+// Amatör av yasağı dönemleri [[ay, gün] başlangıç, [ay, gün] bitiş]. Kaynak: 6/2 tebliği (2024/21) Çizelge 6 ve 7,
+// 16.09.2026 değişikliğiyle (2026/26). Sazangiller ve yayında tarih ile göre değişir; burada Marmara–İç Anadolu dönemi var.
+const CYP = [[3, 15], [6, 15]], PERC = [[3, 15], [4, 30]];
+const BANS = {
+  Palamut: [[4, 1], [8, 14]], Turna: [[12, 15], [3, 31]], Sudak: PERC, 'Tatlısu levreği': PERC,
+  Sazan: CYP, 'Yayın': CYP, 'Yayın balığı': CYP, 'Kızılkanat': CYP, 'Tatlısu kefali': CYP, 'Alabalık': [[10, 1], [2, 29]],
+};
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
-// Yasaktaysa "15 Aralık – 31 Mart" gibi metin, değilse null
-export function banText(name, date) {
-  const b = BANS[(name || '').split(' / ')[0].trim()];
-  if (!b) return null;
+// Yasaktaysa "15 Aralık – 31 Mart" gibi metin, değilse null. Tatlısu kefalinde akarsular serbesttir.
+export function banText(name, date, type) {
+  const key = (name || '').split(' / ')[0].trim(), b = BANS[key];
+  if (!b || (key === 'Tatlısu kefali' && type === 'river')) return null;
   const n = (date.getMonth() + 1) * 100 + date.getDate(), from = b[0][0] * 100 + b[0][1], to = b[1][0] * 100 + b[1][1];
-  const inside = from <= to ? n >= from && n <= to : n >= from || n <= to;
-  if (!inside) return null;
-  return b[1][0] === 2 ? `${b[0][0] === 10 ? 'Ekim' : AYLAR[b[0][0] - 1]} – Şubat sonu` : `${b[0][1]} ${AYLAR[b[0][0] - 1]} – ${b[1][1]} ${AYLAR[b[1][0] - 1]}`;
+  if (!(from <= to ? n >= from && n <= to : n >= from || n <= to)) return null;
+  const end = b[1][0] === 2 ? 'Şubat sonu' : `${b[1][1]} ${AYLAR[b[1][0] - 1]}`;
+  return `${b[0][1]} ${AYLAR[b[0][0] - 1]} – ${end}`;
 }
 // Önerilebilecek türler: yasakta olanlar hiç, sezonu dışındakiler yalnız başka tür yoksa önerilir
 export const allowedSpecies = (r, type) => {
@@ -92,7 +97,7 @@ export function speciesScores(r, type) {
     }
     // Artılar tavana yaklaştıkça küçülür: iyi günde bütün türler 10'da toplanmasın
     const raw = r.score + (adj > 0 ? adj * (10 - r.score) / 6 : adj);
-    const ban = banText(sp.name, r.date);
+    const ban = banText(sp.name, r.date, type);
     if (ban) return { ...sp, ban, raw: raw - 100, score: 0, notes: [`⛔ av yasağı (${ban})`] };
     return { ...sp, raw, score: Math.round(Math.max(0, Math.min(r.danger ? 2.9 : 10, raw)) * 10) / 10, notes };
   }).sort((a, b) => b.raw - a.raw);
